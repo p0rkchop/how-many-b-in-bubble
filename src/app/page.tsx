@@ -19,7 +19,8 @@ import { MetricGrid } from "@/components/MetricGrid";
 import { NewsTicker } from "@/components/NewsTicker";
 import { ScoreBreakdown } from "@/components/ScoreBreakdown";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { getManualMetrics } from "@/lib/metrics/manual";
+import { getCurrentMetrics } from "@/lib/metrics/current";
+import { getAllHistory } from "@/lib/metrics/history";
 import { computeBubbleScore } from "@/lib/score";
 
 // ISR: revalidate every 900 seconds. This is 15 minutes, chosen because the
@@ -40,12 +41,8 @@ export const revalidate = 900;
  * Atkins Jr. at Google in 2009. It replaced CSS table layout, which replaced
  * CSS float layout, which replaced HTML tables. The progression took 20 years.
  */
-export default function DashboardPage() {
-  // getManualMetrics reads from a JSON file bundled at build time.
-  // This is synchronous — no await, no Promise, no callback hell.
-  // This is either elegant simplicity or dangerous naivety depending on
-  // whether you work at a startup or a bank. We are a dashboard. It's fine.
-  const metrics = getManualMetrics();
+export default async function DashboardPage() {
+  const [metrics, history] = await Promise.all([getCurrentMetrics(), getAllHistory()]);
 
   // Build a plain object map of { metric_key: value } for the score computation.
   // Object.fromEntries(arr.map(...)) is the idiomatic way to transform an array
@@ -61,14 +58,18 @@ export default function DashboardPage() {
   // Plato would have loved functional programming. He also would have hated JavaScript.
   const bubbleResult = computeBubbleScore(metricsMap);
 
-  // Find the most recent update timestamp across all metrics.
-  // This is a linear reduce with O(n) string comparisons. ISO 8601 date strings
-  // (YYYY-MM-DD) sort lexicographically, so string comparison is equivalent to
-  // date comparison for this format. This is one of the few times JavaScript
-  // string semantics are accidentally correct.
-  const lastUpdated = metrics.reduce((latest, m) => {
-    return m.updated_at > latest ? m.updated_at : latest;
-  }, "");
+  const lastFetched = metrics.reduce(
+    (latest, m) => (m.fetched_at && m.fetched_at > latest ? m.fetched_at : latest),
+    ""
+  );
+  const lastUpdated = lastFetched
+    ? new Date(lastFetched).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+    : "";
 
   return (
     // min-h-screen: the page always fills the viewport. On very long pages this
@@ -103,7 +104,7 @@ export default function DashboardPage() {
                 the displayed data may be up to 6h15m stale. This is disclosed here,
                 in a code comment, where users will never see it. */}
             <span className="hidden md:block text-xs text-neutral-500 dark:text-neutral-500">
-              Data refreshes every 6 hours
+              Data refreshes daily
             </span>
             <ThemeToggle />
           </div>
@@ -159,10 +160,10 @@ export default function DashboardPage() {
             <ScoreBreakdown
               rows={[
                 { label: "Industry Strain",       subScore: bubbleResult.components.industryStrain,       desc: "CapEx/Sales ratio deviation from 10% baseline",   metricKey: "hyperscaler_capex_sales_ratio" },
-                { label: "Enterprise ROI Failure", subScore: bubbleResult.components.enterpriseRoiFailure, desc: "AI initiatives missing expected ROI",              metricKey: "enterprise_roi_hit_rate" },
-                { label: "Valuation Decoupling",   subScore: bubbleResult.components.valuationDecoupling,  desc: "Nasdaq 100 P/E vs historical average",             metricKey: "ndx_pe_ratio" },
-                { label: "Funding Quality",        subScore: bubbleResult.components.fundingQuality,       desc: "VC funding contraction signal",                    metricKey: "ai_vc_funding_quarterly" },
-                { label: "Compute Economics",      subScore: bubbleResult.components.computeEconomics,     desc: "Pure-play AI compute-to-revenue ratio",            metricKey: "ai_compute_revenue_ratio" },
+                { label: "Enterprise ROI Failure", subScore: bubbleResult.components.enterpriseRoiFailure, desc: "Firms using AI vs. what they planned 6 months ago",  metricKey: "ai_expectations_met" },
+                { label: "Valuation Decoupling",   subScore: bubbleResult.components.valuationDecoupling,  desc: "AI mega-cap P/E (cap-weighted) vs historical average", metricKey: "ai_megacap_pe_ratio" },
+                { label: "Funding Quality",        subScore: bubbleResult.components.fundingQuality,       desc: "High-yield credit spread: cost of debt funding",    metricKey: "hy_credit_spread" },
+                { label: "Compute Economics",      subScore: bubbleResult.components.computeEconomics,     desc: "Cloud CapEx per $1 of cloud revenue",              metricKey: "capex_cloud_revenue_ratio" },
               ]}
               metricsMap={metricsMap}
             />
@@ -188,11 +189,11 @@ export default function DashboardPage() {
               // "July 28, 2025." ISO 8601 is the correct format for dates. The US
               // format (July 28, 2025) is correct for sentiment. We chose correctness.
               <span className="text-xs text-neutral-400 dark:text-neutral-600">
-                Source data: {lastUpdated}
+                Last refreshed: {lastUpdated}
               </span>
             )}
           </div>
-          <MetricGrid metrics={metrics} />
+          <MetricGrid metrics={metrics} history={history} />
         </section>
 
         {/* Methodology footer: explains how the score is computed.
@@ -208,11 +209,15 @@ export default function DashboardPage() {
             </h3>
             <p className="text-xs text-neutral-500 dark:text-neutral-500 leading-relaxed">
               The Bubble Burst Score is a composite 0–100 index computed from five
-              equally-weighted sub-components: Industry Strain (CapEx/Sales ratio),
-              Enterprise ROI Failure Rate, Valuation Decoupling (Nasdaq 100 P/E),
-              Funding Quality Deterioration, and Compute Economics for pure-play AI.
-              Metrics are sourced from public financial disclosures, industry surveys,
-              and manually curated data. This is not financial advice.
+              equally-weighted sub-components: Industry Strain (hyperscaler CapEx/Sales),
+              Enterprise ROI Failure (share of firms actually using AI versus the share
+              that planned to six months earlier, from the Census Business Trends and
+              Outlook Survey), Valuation Decoupling (cap-weighted P/E of NVIDIA,
+              Microsoft, Alphabet, Amazon, Meta, and Broadcom), Funding Quality (US
+              high-yield credit spread), and Compute Economics (cloud CapEx per dollar of
+              cloud revenue). Data is checked daily from SEC filings, FRED, the US Census
+              Bureau, the Taiwan Stock Exchange, Yahoo Finance, vast.ai, npm, and Ramp;
+              each card shows when its source next publishes. This is not financial advice.
             </p>
           </div>
         </footer>

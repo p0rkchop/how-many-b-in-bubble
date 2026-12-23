@@ -1,155 +1,163 @@
 [
   {
     "metric_key": "hyperscaler_capex_total",
-    "value": 725,
-    "label": "Hyperscaler AI CapEx (Annual, $B)",
+    "value": 615.4,
+    "label": "Hyperscaler CapEx (Trailing 12 Months, $B)",
     "unit": "USD_billions",
-    "updated_at": "2026-Q2",
-    "source_note": "Amazon $105B + Google $75B + Microsoft $80B + Meta $65B projected 2026"
+    "updated_at": "2026-09-30",
+    "source_note": "Seed value; refreshed automatically from SEC filings"
   },
   {
     "metric_key": "hyperscaler_capex_sales_ratio",
-    "value": 22.5,
+    "value": 33.1,
     "label": "Hyperscaler CapEx-to-Sales Ratio (%)",
     "unit": "percent",
-    "updated_at": "2026-Q2",
-    "source_note": "Historical baseline ~10%; now 20-25% across Big Tech"
+    "updated_at": "2026-09-30",
+    "source_note": "Seed value; refreshed automatically from SEC filings"
   },
   {
-    "metric_key": "cloud_ai_revenue_growth",
-    "value": 38,
-    "label": "Cloud AI Revenue Growth (YoY %)",
+    "metric_key": "cloud_revenue_growth",
+    "value": 44.5,
+    "label": "Cloud Revenue Growth (YoY %)",
     "unit": "percent",
-    "updated_at": "2026-Q2",
-    "source_note": "Azure AI, AWS Bedrock, Google Cloud AI growth composite"
+    "updated_at": "2026-09-30",
+    "source_note": "Seed value; refreshed automatically from SEC filings"
+  },
+  {
+    "metric_key": "capex_cloud_revenue_ratio",
+    "value": 1.06,
+    "label": "CapEx per $1 of Cloud Revenue",
+    "unit": "ratio",
+    "updated_at": "2026-09-30",
+    "source_note": "Seed value; refreshed automatically from SEC filings"
   },
   {
     "metric_key": "nvda_dc_revenue",
-    "value": 35.6,
+    "value": 107.61,
     "label": "NVIDIA Data Center Revenue (Quarterly, $B)",
     "unit": "USD_billions",
-    "updated_at": "2026-Q2",
-    "source_note": "NVIDIA Q1 FY2026 data center segment"
+    "updated_at": "2026-10-25",
+    "source_note": "Seed value; refreshed automatically from NVIDIA filings"
   },
   {
     "metric_key": "nvda_gross_margin",
-    "value": 74.6,
+    "value": 74.8,
     "label": "NVIDIA Gross Margin (%)",
     "unit": "percent",
-    "updated_at": "2026-Q2",
-    "source_note": "NVIDIA Q1 FY2026 gross margin"
+    "updated_at": "2026-10-25",
+    "source_note": "Seed value; refreshed automatically from NVIDIA filings"
   },
   {
-    "metric_key": "amd_dc_revenue",
-    "value": 3.7,
+    "metric_key": "amd_datacenter_revenue",
+    "value": 8.55,
     "label": "AMD Data Center Revenue (Quarterly, $B)",
     "unit": "USD_billions",
-    "updated_at": "2026-Q2",
-    "source_note": "AMD Q1 2026 data center segment"
+    "updated_at": "2026-09-26",
+    "source_note": "Seed value; refreshed automatically from AMD filings"
   },
   {
-    "metric_key": "gpu_lead_time_weeks",
-    "value": 12,
-    "label": "GPU Supply Chain Lead Time (weeks)",
-    "unit": "weeks",
-    "updated_at": "2026-Q2",
-    "source_note": "Estimated industry lead time for H100/H200 class GPUs"
-  },
-  {
-    "metric_key": "ai_saas_arr_doubling_time",
-    "value": 9,
-    "label": "AI SaaS ARR Doubling Time (months)",
-    "unit": "months",
-    "updated_at": "2026-Q2",
-    "source_note": "Composite estimate for leading AI SaaS cos (OpenAI, Anthropic, etc.)"
-  },
-  {
-    "metric_key": "ai_compute_revenue_ratio",
-    "value": 0.72,
-    "label": "AI Compute-to-Revenue Ratio",
-    "unit": "ratio",
-    "updated_at": "2026-Q2",
-    "source_note": "Estimated compute spend vs revenue for pure-play AI companies"
-  },
-  {
-    "metric_key": "enterprise_ai_spend_per_employee",
-    "value": 2068,
-    "label": "Enterprise AI Spend per Employee (USD)",
-    "unit": "USD",
-    "updated_at": "2026-Q2",
-    "source_note": "US enterprise average 2026; tech sector >$3,000"
-  },
-  {
-    "metric_key": "enterprise_ai_roi",
-    "value": 3.70,
-    "label": "Enterprise AI ROI ($ per $1 spent)",
-    "unit": "ratio",
-    "updated_at": "2026-Q2",
-    "source_note": "Average $3.70 return overall; $1.20 for pilot-phase companies"
-  },
-  {
-    "metric_key": "enterprise_roi_hit_rate",
-    "value": 25,
-    "label": "% AI Initiatives Meeting Expected ROI",
-    "unit": "percent",
-    "updated_at": "2025",
-    "source_note": "Only 25% of AI initiatives met expected returns in 2025"
-  },
-  {
-    "metric_key": "ndx_pe_ratio",
-    "value": 38.5,
-    "label": "Nasdaq 100 P/E Ratio",
-    "unit": "ratio",
-    "updated_at": "2026-07",
-    "source_note": "Nasdaq 100 trailing P/E"
-  },
-  {
-    "metric_key": "ai_vc_funding_quarterly",
-    "value": 22.5,
-    "label": "AI VC Funding (Quarterly, $B)",
+    "metric_key": "intel_datacenter_ai_revenue",
+    "value": 7.32,
+    "label": "Intel Data Center & AI Revenue (Quarterly, $B)",
     "unit": "USD_billions",
-    "updated_at": "2026-Q2",
-    "source_note": "Global AI VC quarterly deployment estimate"
+    "updated_at": "2026-09-26",
+    "source_note": "Seed value; refreshed automatically from Intel filings"
   },
   {
-    "metric_key": "ai_capex_pct_gdp",
-    "value": 2.8,
-    "label": "AI CapEx as % of US GDP",
-    "unit": "percent",
-    "updated_at": "2026",
-    "source_note": "~$725B CapEx vs ~$26T US GDP estimate for 2026"
-  },
-  {
-    "metric_key": "broadcom_ai_revenue",
-    "value": 5.8,
-    "label": "Broadcom AI Revenue (Quarterly, $B)",
+    "metric_key": "avgo_semi_revenue",
+    "value": 26.53,
+    "label": "Broadcom Semiconductor Revenue (Quarterly, $B)",
     "unit": "USD_billions",
-    "updated_at": "2026-Q1",
-    "source_note": "Broadcom AI-specific revenue (custom ASICs + networking); FY2026 Q1 estimate based on ~$20B annual guidance"
+    "updated_at": "2026-11-01",
+    "source_note": "Seed value; refreshed automatically from Broadcom filings"
   },
   {
-    "metric_key": "tsmc_ai_revenue_pct",
-    "value": 42,
-    "label": "TSMC HPC/AI Revenue (% of Total)",
+    "metric_key": "tsmc_revenue_growth",
+    "value": 63.5,
+    "label": "TSMC Monthly Revenue Growth (YoY %)",
     "unit": "percent",
-    "updated_at": "2026-Q1",
-    "source_note": "TSMC HPC platform (AI/data center) as % of total wafer revenue; Q1 2026 estimate"
+    "updated_at": "2026-11-30",
+    "source_note": "Seed value; refreshed automatically from Taiwan Stock Exchange"
+  },
+  {
+    "metric_key": "h100_rental_price",
+    "value": 2.54,
+    "label": "H100 Rental Price ($ per GPU-hour)",
+    "unit": "USD_per_hour",
+    "updated_at": "2026-12-23",
+    "source_note": "Seed value; refreshed automatically from vast.ai"
   },
   {
     "metric_key": "coreweave_debt_to_revenue",
-    "value": 2.1,
-    "label": "CoreWeave Debt-to-Annualized-Revenue Ratio",
+    "value": 4.81,
+    "label": "CoreWeave Debt-to-Revenue Ratio",
     "unit": "ratio",
-    "updated_at": "2026-Q1",
-    "source_note": "~$8.5B total debt vs ~$4B annualized revenue (Q1 2026 est. post-IPO)"
+    "updated_at": "2026-09-30",
+    "source_note": "Seed value; refreshed automatically from CoreWeave filings"
+  },
+  {
+    "metric_key": "ai_sdk_doubling_time",
+    "value": 3.3,
+    "label": "AI SDK Adoption Doubling Time (months)",
+    "unit": "months",
+    "updated_at": "2026-12-21",
+    "source_note": "Seed value; refreshed automatically from npm"
+  },
+  {
+    "metric_key": "ramp_ai_adoption",
+    "value": 57.8,
+    "label": "Businesses Paying for AI (%)",
+    "unit": "percent",
+    "updated_at": "2026-11-30",
+    "source_note": "Seed value; refreshed automatically from Ramp AI Index"
+  },
+  {
+    "metric_key": "census_ai_use_rate",
+    "value": 24.7,
+    "label": "US Firms Using AI (%)",
+    "unit": "percent",
+    "updated_at": "2026-11-29",
+    "source_note": "Seed value; refreshed automatically from US Census BTOS"
+  },
+  {
+    "metric_key": "ai_expectations_met",
+    "value": 103.3,
+    "label": "AI Expectations Met (%)",
+    "unit": "percent",
+    "updated_at": "2026-11-29",
+    "source_note": "Seed value; refreshed automatically from US Census BTOS"
+  },
+  {
+    "metric_key": "ai_megacap_pe_ratio",
+    "value": 19.79,
+    "label": "AI Mega-Cap P/E Ratio (Cap-Weighted)",
+    "unit": "ratio",
+    "updated_at": "2026-12-23",
+    "source_note": "Seed value; refreshed automatically from Yahoo Finance + SEC"
+  },
+  {
+    "metric_key": "hy_credit_spread",
+    "value": 3.58,
+    "label": "High-Yield Credit Spread (%)",
+    "unit": "percent",
+    "updated_at": "2026-12-22",
+    "source_note": "Seed value; refreshed automatically from FRED"
+  },
+  {
+    "metric_key": "ai_capex_pct_gdp",
+    "value": 1.86,
+    "label": "AI CapEx as % of US GDP",
+    "unit": "percent",
+    "updated_at": "2026-09-30",
+    "source_note": "Seed value; refreshed automatically from SEC + FRED"
   },
   {
     "metric_key": "palantir_pe_ratio",
-    "value": 285,
+    "value": 146.44,
     "label": "Palantir P/E Ratio",
     "unit": "ratio",
-    "updated_at": "2026-07",
-    "source_note": "Palantir trailing twelve-month P/E; extreme premium reflects AI commercial growth expectations"
+    "updated_at": "2026-12-23",
+    "source_note": "Seed value; refreshed automatically from Yahoo Finance + SEC"
   },
   {
     "metric_key": "softbank_ai_commitment",
@@ -160,27 +168,11 @@
     "source_note": "$100B US AI pledge (2025) + ~$65B Vision Fund AI holdings and co-investments"
   },
   {
-    "metric_key": "amd_datacenter_revenue",
-    "value": 4.5,
-    "label": "AMD Data Center Revenue (Quarterly, $B)",
-    "unit": "USD_billions",
-    "updated_at": "2026-Q1",
-    "source_note": "AMD Data Center segment (EPYC + MI-series AI GPUs); Q1 2026 estimate based on strong MI325X ramp"
-  },
-  {
-    "metric_key": "intel_datacenter_ai_revenue",
-    "value": 4.1,
-    "label": "Intel Data Center & AI Revenue (Quarterly, $B)",
-    "unit": "USD_billions",
-    "updated_at": "2026-Q1",
-    "source_note": "Intel Data Center & AI group quarterly revenue; modest recovery from 2024-2025 lows"
-  },
-  {
     "metric_key": "arm_pe_ratio",
-    "value": 125,
+    "value": 209.48,
     "label": "ARM Holdings P/E Ratio",
     "unit": "ratio",
-    "updated_at": "2026-07",
-    "source_note": "ARM Holdings trailing twelve-month P/E; second-order AI valuation indicator (nearly all AI chips run ARM ISA)"
+    "updated_at": "2026-12-23",
+    "source_note": "Seed value; refreshed automatically from Yahoo Finance + SEC"
   }
 ]

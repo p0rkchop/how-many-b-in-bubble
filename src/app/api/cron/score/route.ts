@@ -14,10 +14,9 @@
  * Authentication uses the same shared-secret scheme as the metrics route.
  * See that file for the security analysis. The conclusion was: it's fine.
  */
-import { db } from "@/lib/db";
-import { bubbleScoreSnapshots, manualMetrics } from "@/lib/schema";
-import { computeBubbleScore } from "@/lib/score";
+import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
+import { recordBubbleScore } from "@/lib/record-score";
 
 function isAuthorized(req: NextRequest): boolean {
   const auth = req.headers.get("authorization");
@@ -32,21 +31,8 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    // Load all current manual metric values
-    const rows = await db.select().from(manualMetrics);
-    const metricsMap: Record<string, number> = {};
-    for (const row of rows) {
-      metricsMap[row.metricKey] = row.value;
-    }
-
-    const result = computeBubbleScore(metricsMap);
-
-    await db.insert(bubbleScoreSnapshots).values({
-      score: result.score,
-      level: result.level,
-      componentScores: JSON.stringify(result.components),
-      computedAt: new Date().toISOString(),
-    });
+    const result = await recordBubbleScore();
+    revalidatePath("/");
 
     return NextResponse.json({
       ok: true,

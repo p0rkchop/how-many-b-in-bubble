@@ -67,7 +67,19 @@ export interface MetricDefinition {
   threshold?: MetricThreshold;
   /** If source is auto, which fetcher to use */
   fetcher?: string;
+  /** How often the underlying source publishes new data. */
+  cadence?: MetricCadence;
+  /** Typical days between the end of a reporting period and its publication. */
+  publishLagDays?: number;
+  sourceLabel?: string;
+  sourceUrl?: string;
 }
+
+export type MetricCadence = "daily" | "biweekly" | "monthly" | "quarterly" | "annual";
+
+const SEC_LAG_DAYS = 40;
+const SEC_SEARCH_URL = "https://www.sec.gov/edgar/search/";
+const secCompanyUrl = (cik: number) => `https://www.sec.gov/edgar/browse/?CIK=${cik}`;
 
 /**
  * METRIC_DEFINITIONS: the complete ordered list of metrics tracked by this dashboard.
@@ -85,16 +97,21 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
   // ── Hyperscalers ─────────────────────────────────────────────────────────────
   {
     key: "hyperscaler_capex_total",
-    label: "Hyperscaler AI CapEx (Annual, $B)",
+    label: "Hyperscaler CapEx (Trailing 12 Months, $B)",
     shortLabel: "AI CapEx",
     unit: "USD_billions",
     // Aggregate = sum. This is O(4) = O(1) since there are always exactly 4 hyperscalers
     // (Amazon, Google, Microsoft, Meta). If a fifth hyperscaler emerges, the complexity
     // becomes O(5) = O(1). The constant changes but the asymptotic class does not.
     description:
-      "Aggregate annual AI capital expenditure across Amazon, Google, Microsoft, and Meta.",
+      "Combined trailing-12-month capital expenditure of Amazon, Google, Microsoft, and Meta, from SEC filings. Overwhelmingly AI data center build-out.",
     category: "hyperscaler",
-    source: "manual",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "SEC filings",
+    sourceUrl: SEC_SEARCH_URL,
     threshold: {
       elevated: 400,   // $400B: historically unprecedented, but here we are
       critical: 600,   // $600B: genuinely alarming
@@ -108,9 +125,14 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
     shortLabel: "CapEx/Sales",
     unit: "percent",
     description:
-      "CapEx as % of revenue. Historical baseline ~10%. Above 20–25% signals unsustainable build-out.",
+      "Combined trailing-12-month CapEx as % of revenue. Historical baseline ~10%. Above 20–25% signals unsustainable build-out.",
     category: "hyperscaler",
-    source: "manual",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "SEC filings",
+    sourceUrl: SEC_SEARCH_URL,
     threshold: {
       elevated: 15,
       critical: 20,
@@ -119,9 +141,9 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
     },
   },
   {
-    key: "cloud_ai_revenue_growth",
-    label: "Cloud AI Revenue Growth (YoY %)",
-    shortLabel: "Cloud AI Growth",
+    key: "cloud_revenue_growth",
+    label: "Cloud Revenue Growth (YoY %)",
+    shortLabel: "Cloud Growth",
     unit: "percent",
     // YoY = year-over-year. This comparison eliminates seasonality by aligning
     // the same quarter across different years. It does NOT eliminate cyclicality,
@@ -129,14 +151,40 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
     // about Juglar cycles. We are worried about whether AI generates ROI before the
     // debt comes due. These are different concerns.
     description:
-      "Year-over-year growth of cloud revenue attributable to AI workloads.",
+      "Year-over-year growth of combined AWS, Google Cloud, and Microsoft Cloud quarterly revenue. Slowing growth means AI demand isn't keeping up with the build-out.",
     category: "hyperscaler",
-    source: "manual",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "SEC filings",
+    sourceUrl: SEC_SEARCH_URL,
     threshold: {
       elevated: 30,
       critical: 15,
       burst: 5,
       direction: "below",
+    },
+  },
+  {
+    key: "capex_cloud_revenue_ratio",
+    label: "CapEx per $1 of Cloud Revenue",
+    shortLabel: "CapEx/Cloud Rev",
+    unit: "ratio",
+    description:
+      "Trailing-12-month CapEx of Amazon, Google, and Microsoft divided by their trailing-12-month cloud revenue. Above 1 means spending more on infrastructure than the clouds bring in.",
+    category: "hyperscaler",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "SEC filings",
+    sourceUrl: SEC_SEARCH_URL,
+    threshold: {
+      elevated: 1.2,
+      critical: 1.6,
+      burst: 2.0,
+      direction: "above",
     },
   },
 
@@ -150,9 +198,14 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
     // and software (CUDA, cuDNN). CUDA was not invented at NVIDIA; it was acquired
     // from a startup. Actually no, it was developed internally. The author is not sure.
     // The revenue number is large. This is the important part.
-    description: "NVIDIA quarterly data center segment revenue.",
+    description: "NVIDIA quarterly data center revenue, from SEC filings.",
     category: "hardware",
-    source: "manual",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "NVIDIA filings",
+    sourceUrl: secCompanyUrl(1045810),
     threshold: {
       elevated: 30,
       critical: 15,
@@ -166,9 +219,14 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
     shortLabel: "NVDA Margin",
     unit: "percent",
     description:
-      "NVIDIA gross margin. Contraction signals supply/demand normalization.",
+      "NVIDIA gross margin for the latest fiscal quarter. Contraction signals supply/demand normalization.",
     category: "hardware",
-    source: "manual",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "NVIDIA filings",
+    sourceUrl: secCompanyUrl(1045810),
     threshold: {
       elevated: 65,
       critical: 55,
@@ -176,242 +234,6 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
       direction: "below",
     },
   },
-  {
-    key: "amd_dc_revenue",
-    label: "AMD Data Center Revenue (Quarterly, $B)",
-    shortLabel: "AMD DC Rev",
-    unit: "USD_billions",
-    // AMD's MI300X competes with NVIDIA's H100. AMD's market share is approximately
-    // 10–15% of the AI accelerator market, which is growing fast enough that even
-    // 10% is a significant absolute number. This metric has no threshold because
-    // we haven't decided if AMD growing is good news or bad news for the bubble.
-    // It's probably both simultaneously, like Schrödinger's market share.
-    description: "AMD quarterly data center segment revenue.",
-    category: "hardware",
-    source: "manual",
-  },
-  {
-    key: "gpu_lead_time_weeks",
-    label: "GPU Supply Chain Lead Time (weeks)",
-    shortLabel: "GPU Lead Time",
-    unit: "weeks",
-    description:
-      "Average lead time from order to delivery for AI accelerators. Shortening implies demand cooling.",
-    category: "hardware",
-    source: "manual",
-    threshold: {
-      elevated: 16,
-      critical: 8,
-      burst: 4,
-      direction: "below",
-    },
-  },
-
-  // ── Software / Pure-Play AI ───────────────────────────────────────────────────
-  {
-    key: "ai_saas_arr_doubling_time",
-    label: "AI SaaS ARR Doubling Time (months)",
-    shortLabel: "ARR Doubling",
-    unit: "months",
-    // ARR = Annual Recurring Revenue. Doubling time is the Rule of 72 applied to
-    // revenue growth: divide 72 by the monthly growth rate to get doubling time in months.
-    // We are not using the Rule of 72 here; we are just measuring directly. The Rule of 72
-    // would give the same answer but require more explanation in code comments.
-    description:
-      "How many months for leading AI SaaS companies to double ARR. Longer = slowdown.",
-    category: "software",
-    source: "manual",
-    threshold: {
-      elevated: 12,
-      critical: 18,
-      burst: 24,
-      direction: "above",
-    },
-  },
-  {
-    key: "ai_compute_revenue_ratio",
-    label: "AI Compute-to-Revenue Ratio",
-    shortLabel: "Compute/Rev",
-    unit: "ratio",
-    description:
-      "Infrastructure spend relative to revenue for pure-play AI companies. >1 means burning compute.",
-    category: "software",
-    source: "manual",
-    threshold: {
-      elevated: 0.5,
-      critical: 0.8,
-      burst: 1.0,  // greater than 1.0 means spending more on compute than earning in revenue
-                   // this is technically undefined behaviour for a business model
-      direction: "above",
-    },
-  },
-
-  // ── Enterprise ────────────────────────────────────────────────────────────────
-  {
-    key: "enterprise_ai_spend_per_employee",
-    label: "Enterprise AI Spend per Employee (USD)",
-    shortLabel: "AI Spend/Employee",
-    unit: "USD",
-    // The 2026 baseline of $2,068 per employee is sourced from a survey.
-    // Surveys measure what people say they spend, not what they actually spend.
-    // The difference is called "social desirability bias" and is the reason
-    // survey-based market research has a 40% error rate. We use it anyway.
-    description:
-      "Average US enterprise AI spend per employee. 2026 baseline ~$2,068.",
-    category: "enterprise",
-    source: "manual",
-  },
-  {
-    key: "enterprise_ai_roi",
-    label: "Enterprise AI ROI ($ per $1 spent)",
-    shortLabel: "AI ROI",
-    unit: "ratio",
-    description:
-      "Average dollar return on generative AI investment. ~$3.70 overall, ~$1.20 for pilots.",
-    category: "enterprise",
-    source: "manual",
-    threshold: {
-      elevated: 2.0,
-      critical: 1.5,
-      burst: 1.0,  // below $1 return per $1 spent = the AI investment is destroying value
-                   // this is called "negative ROI" and also "a bad investment"
-      direction: "below",
-    },
-  },
-  {
-    key: "enterprise_roi_hit_rate",
-    label: "% AI Initiatives Meeting Expected ROI",
-    shortLabel: "ROI Hit Rate",
-    unit: "percent",
-    // 2025 baseline of ~25% means 75% of AI initiatives fail to meet ROI expectations.
-    // This is consistent with the base rate for enterprise software projects (70% failure)
-    // documented by the Standish Group CHAOS Report, which has been citing the same
-    // 70% figure since 1994, suggesting either that enterprise software has not improved
-    // or that the CHAOS Report methodology has not improved. Possibly both.
-    description:
-      "Share of enterprise AI projects meeting or exceeding expected ROI. 2025: ~25%.",
-    category: "enterprise",
-    source: "manual",
-    threshold: {
-      elevated: 40,
-      critical: 25,
-      burst: 15,
-      direction: "below",
-    },
-  },
-
-  // ── Macro / Valuation ─────────────────────────────────────────────────────────
-  {
-    key: "ndx_pe_ratio",
-    label: "Nasdaq 100 P/E Ratio",
-    shortLabel: "NDX P/E",
-    unit: "ratio",
-    // P/E ratio = price divided by earnings per share. A high P/E ratio means investors
-    // are paying a lot for each dollar of earnings, which either means they expect
-    // strong future growth or they have made a collective error in judgment.
-    // History suggests the answer alternates between these two interpretations
-    // on an approximately 10-year cycle. We are somewhere in that cycle right now.
-    description:
-      "Nasdaq 100 price-to-earnings ratio. Detachment from earnings growth signals valuation bubble.",
-    category: "macro",
-    source: "manual",
-    threshold: {
-      elevated: 35,
-      critical: 45,
-      burst: 60,
-      direction: "above",
-    },
-  },
-  {
-    key: "ai_vc_funding_quarterly",
-    label: "AI VC Funding (Quarterly, $B)",
-    shortLabel: "AI VC Funding",
-    unit: "USD_billions",
-    description:
-      "Quarterly venture capital deployed into AI companies. Contraction signals funding quality deterioration.",
-    category: "macro",
-    source: "manual",
-    threshold: {
-      elevated: 25,   // below $25B/quarter = contraction beginning (~2026 level)
-      critical: 12,   // below $12B = serious contraction
-      burst: 4,       // below $4B = near-collapse
-      direction: "below",
-    },
-  },
-  {
-    key: "ai_capex_pct_gdp",
-    label: "AI CapEx as % of US GDP",
-    shortLabel: "CapEx % GDP",
-    unit: "percent",
-    // US GDP ≈ $28 trillion in 2024. 1% of $28T = $280B. The AI CapEx burst threshold
-    // is 4%, which is $1.12 trillion — roughly the GDP of Mexico. Whether AI
-    // infrastructure spending equal to Mexico's entire economic output would be a
-    // bubble or a revolution depends on whether the AI works. This dashboard tracks
-    // the spending. It does not track whether the AI works. That is a harder problem.
-    description:
-      "AI infrastructure CapEx relative to US GDP. Systemic exposure indicator.",
-    category: "macro",
-    source: "manual",
-    threshold: {
-      elevated: 1.5,
-      critical: 2.5,
-      burst: 4.0,
-      direction: "above",
-    },
-  },
-
-  // ── Infrastructure / Pure-Play AI Cloud ───────────────────────────────────────
-  {
-    key: "coreweave_debt_to_revenue",
-    label: "CoreWeave Debt-to-Annualized-Revenue Ratio",
-    shortLabel: "CW Debt/Rev",
-    unit: "ratio",
-    description:
-      "CoreWeave total debt divided by annualized revenue. High leverage on GPU cloud = concentrated bubble risk.",
-    category: "infrastructure",
-    source: "manual",
-    threshold: {
-      elevated: 3,
-      critical: 5,
-      burst: 8,
-      direction: "above",
-    },
-  },
-
-  // ── Additional Hardware ───────────────────────────────────────────────────────
-  {
-    key: "broadcom_ai_revenue",
-    label: "Broadcom AI Revenue (Quarterly, $B)",
-    shortLabel: "AVGO AI Rev",
-    unit: "USD_billions",
-    description:
-      "Broadcom quarterly AI-specific revenue (custom ASICs for Google, Meta + networking). Sustained growth signals hyperscaler AI commitment beyond NVIDIA.",
-    category: "hardware",
-    source: "manual",
-    threshold: {
-      elevated: 6,
-      critical: 10,
-      burst: 16,
-      direction: "above",
-    },
-  },
-  {
-    key: "tsmc_ai_revenue_pct",
-    label: "TSMC HPC/AI Revenue (% of Total)",
-    shortLabel: "TSMC AI %",
-    unit: "percent",
-    description:
-      "TSMC high-performance computing segment as % of wafer revenue — a leading indicator for the entire AI chip supply chain.",
-    category: "hardware",
-    source: "manual",
-    threshold: {
-      elevated: 40,
-      critical: 55,
-      burst: 70,
-      direction: "above",
-    },
-  },
-
   {
     // AMD Data Center revenue includes EPYC server CPUs and MI-series AI GPUs.
     // This threshold was calibrated by dividing the market cap of a medium-sized
@@ -424,7 +246,12 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
     description:
       "AMD Data Center segment quarterly revenue (EPYC CPUs + MI-series AI GPUs). AMD is the #2 AI GPU vendor; rapid growth here means hyperscalers are hedging their NVIDIA dependency.",
     category: "hardware",
-    source: "manual",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "AMD filings",
+    sourceUrl: secCompanyUrl(2488),
     threshold: {
       elevated: 5,
       critical: 8,
@@ -445,7 +272,12 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
     description:
       "Intel Data Center & AI segment quarterly revenue. Intel's struggles signal dangerous NVIDIA concentration; recovery would indicate broader supply-chain normalization.",
     category: "hardware",
-    source: "manual",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "Intel filings",
+    sourceUrl: secCompanyUrl(50863),
     threshold: {
       elevated: 5,
       critical: 8,
@@ -453,8 +285,239 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
       direction: "above",
     },
   },
+  {
+    key: "avgo_semi_revenue",
+    label: "Broadcom Semiconductor Revenue (Quarterly, $B)",
+    shortLabel: "AVGO Semis",
+    unit: "USD_billions",
+    description:
+      "Broadcom Semiconductor Solutions segment revenue, where its custom AI accelerators (for Google, Meta, OpenAI) and AI networking are reported.",
+    category: "hardware",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "Broadcom filings",
+    sourceUrl: secCompanyUrl(1730168),
+    threshold: {
+      elevated: 15,
+      critical: 10,
+      burst: 6,
+      direction: "below",
+    },
+  },
+  {
+    key: "tsmc_revenue_growth",
+    label: "TSMC Monthly Revenue Growth (YoY %)",
+    shortLabel: "TSMC Growth",
+    unit: "percent",
+    description:
+      "TSMC's monthly revenue versus the same month last year. TSMC makes nearly every AI chip, so this is the earliest hard read on AI hardware demand.",
+    category: "hardware",
+    source: "auto",
+    fetcher: "twse",
+    cadence: "monthly",
+    publishLagDays: 10,
+    sourceLabel: "Taiwan Stock Exchange",
+    sourceUrl: "https://openapi.twse.com.tw/",
+    threshold: {
+      elevated: 15,
+      critical: 5,
+      burst: -5,
+      direction: "below",
+    },
+  },
 
-  // ── Additional Macro / Valuation ──────────────────────────────────────────────
+  // ── Infrastructure / Pure-Play AI Cloud ───────────────────────────────────────
+  {
+    key: "h100_rental_price",
+    label: "H100 Rental Price ($ per GPU-hour)",
+    shortLabel: "H100 Rental",
+    unit: "USD_per_hour",
+    description:
+      "Median on-demand price to rent one NVIDIA H100 on the vast.ai marketplace. Falling prices mean a GPU glut.",
+    category: "infrastructure",
+    source: "auto",
+    fetcher: "vast_ai",
+    cadence: "daily",
+    sourceLabel: "vast.ai",
+    sourceUrl: "https://vast.ai/pricing",
+    threshold: {
+      elevated: 2.0,
+      critical: 1.5,
+      burst: 1.0,
+      direction: "below",
+    },
+  },
+  {
+    key: "coreweave_debt_to_revenue",
+    label: "CoreWeave Debt-to-Revenue Ratio",
+    shortLabel: "CW Debt/Rev",
+    unit: "ratio",
+    description:
+      "CoreWeave total debt divided by trailing-12-month revenue. High leverage on GPU cloud = concentrated bubble risk.",
+    category: "infrastructure",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "CoreWeave filings",
+    sourceUrl: secCompanyUrl(1769628),
+    threshold: {
+      elevated: 3,
+      critical: 5,
+      burst: 8,
+      direction: "above",
+    },
+  },
+
+  // ── Software / Pure-Play AI ───────────────────────────────────────────────────
+  {
+    key: "ai_sdk_doubling_time",
+    label: "AI SDK Adoption Doubling Time (months)",
+    shortLabel: "SDK Doubling",
+    unit: "months",
+    description:
+      "How long downloads of the OpenAI, Anthropic, Vercel AI, and Google GenAI SDKs take to double, from year-over-year npm growth. Longer = developer demand slowing.",
+    category: "software",
+    source: "auto",
+    fetcher: "npm",
+    cadence: "daily",
+    sourceLabel: "npm",
+    sourceUrl: "https://www.npmjs.com/package/openai",
+    threshold: {
+      elevated: 12,
+      critical: 18,
+      burst: 24,
+      direction: "above",
+    },
+  },
+
+  // ── Enterprise ────────────────────────────────────────────────────────────────
+  {
+    key: "ramp_ai_adoption",
+    label: "Businesses Paying for AI (%)",
+    shortLabel: "Paying for AI",
+    unit: "percent",
+    description:
+      "Share of US businesses on Ramp with a paid AI subscription or API bill (Ramp AI Index). Based on actual card and bill spend, not surveys.",
+    category: "enterprise",
+    source: "auto",
+    fetcher: "ramp",
+    cadence: "monthly",
+    publishLagDays: 19,
+    sourceLabel: "Ramp AI Index",
+    sourceUrl: "https://ramp.com/data/ai-index",
+  },
+  {
+    key: "census_ai_use_rate",
+    label: "US Firms Using AI (%)",
+    shortLabel: "Firms Using AI",
+    unit: "percent",
+    description:
+      "Share of US businesses that used AI to produce goods or services in the last two weeks (Census Business Trends and Outlook Survey).",
+    category: "enterprise",
+    source: "auto",
+    fetcher: "census_btos",
+    cadence: "biweekly",
+    publishLagDays: 18,
+    sourceLabel: "US Census BTOS",
+    sourceUrl: "https://www.census.gov/hfp/btos/data",
+  },
+  {
+    key: "ai_expectations_met",
+    label: "AI Expectations Met (%)",
+    shortLabel: "Expectations Met",
+    unit: "percent",
+    description:
+      "Firms using AI today as a share of firms that said six months ago they expected to be using it (Census BTOS). Below 100% = AI under-delivering on plans.",
+    category: "enterprise",
+    source: "auto",
+    fetcher: "census_btos",
+    cadence: "biweekly",
+    publishLagDays: 18,
+    sourceLabel: "US Census BTOS",
+    sourceUrl: "https://www.census.gov/hfp/btos/data",
+    threshold: {
+      elevated: 85,
+      critical: 70,
+      burst: 55,
+      direction: "below",
+    },
+  },
+
+  // ── Macro / Valuation ─────────────────────────────────────────────────────────
+  {
+    key: "ai_megacap_pe_ratio",
+    label: "AI Mega-Cap P/E Ratio (Cap-Weighted)",
+    shortLabel: "AI Mega-Cap P/E",
+    unit: "ratio",
+    // P/E ratio = price divided by earnings per share. A high P/E ratio means investors
+    // are paying a lot for each dollar of earnings, which either means they expect
+    // strong future growth or they have made a collective error in judgment.
+    // History suggests the answer alternates between these two interpretations
+    // on an approximately 10-year cycle. We are somewhere in that cycle right now.
+    description:
+      "Combined market cap ÷ combined trailing earnings of NVIDIA, Microsoft, Alphabet, Amazon, Meta, and Broadcom. Detachment from earnings signals a valuation bubble.",
+    category: "macro",
+    source: "auto",
+    fetcher: "yahoo_finance+sec_edgar",
+    cadence: "daily",
+    sourceLabel: "Yahoo Finance + SEC",
+    sourceUrl: "https://finance.yahoo.com/quote/NVDA",
+    threshold: {
+      elevated: 35,
+      critical: 45,
+      burst: 60,
+      direction: "above",
+    },
+  },
+  {
+    key: "hy_credit_spread",
+    label: "High-Yield Credit Spread (%)",
+    shortLabel: "HY Spread",
+    unit: "percent",
+    description:
+      "Extra yield investors demand on junk bonds over Treasuries (ICE BofA US High Yield OAS). The AI build-out is increasingly debt-funded; widening spreads mean that money is drying up.",
+    category: "macro",
+    source: "auto",
+    fetcher: "fred",
+    cadence: "daily",
+    sourceLabel: "FRED",
+    sourceUrl: "https://fred.stlouisfed.org/series/BAMLH0A0HYM2",
+    threshold: {
+      elevated: 4.5,
+      critical: 6,
+      burst: 8,
+      direction: "above",
+    },
+  },
+  {
+    key: "ai_capex_pct_gdp",
+    label: "AI CapEx as % of US GDP",
+    shortLabel: "CapEx % GDP",
+    unit: "percent",
+    // US GDP ≈ $28 trillion in 2024. 1% of $28T = $280B. The AI CapEx burst threshold
+    // is 4%, which is $1.12 trillion — roughly the GDP of Mexico. Whether AI
+    // infrastructure spending equal to Mexico's entire economic output would be a
+    // bubble or a revolution depends on whether the AI works. This dashboard tracks
+    // the spending. It does not track whether the AI works. That is a harder problem.
+    description:
+      "Trailing-12-month hyperscaler CapEx relative to US nominal GDP. Systemic exposure indicator.",
+    category: "macro",
+    source: "auto",
+    fetcher: "sec_edgar+fred",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "SEC + FRED",
+    sourceUrl: "https://fred.stlouisfed.org/series/GDP",
+    threshold: {
+      elevated: 1.5,
+      critical: 2.5,
+      burst: 4.0,
+      direction: "above",
+    },
+  },
   {
     key: "palantir_pe_ratio",
     label: "Palantir P/E Ratio",
@@ -463,7 +526,11 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
     description:
       "Palantir trailing P/E ratio. At 200-300x, it is the canonical example of enterprise AI valuation euphoria.",
     category: "macro",
-    source: "manual",
+    source: "auto",
+    fetcher: "yahoo_finance+sec_edgar",
+    cadence: "daily",
+    sourceLabel: "Yahoo Finance + SEC",
+    sourceUrl: "https://finance.yahoo.com/quote/PLTR",
     threshold: {
       elevated: 100,
       critical: 200,
@@ -480,6 +547,9 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
       "SoftBank total committed AI capital (Vision Fund AI holdings + US AI pledge). Proxy for late-stage speculative capital in the AI cycle.",
     category: "macro",
     source: "manual",
+    cadence: "annual",
+    sourceLabel: "SoftBank IR",
+    sourceUrl: "https://group.softbank/en/ir",
     threshold: {
       elevated: 80,
       critical: 150,
@@ -502,7 +572,11 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
     description:
       "ARM Holdings trailing P/E ratio. Nearly every AI chip (including NVIDIA's) is ARM-based; ARM's valuation is a second-order AI bubble indicator.",
     category: "macro",
-    source: "manual",
+    source: "auto",
+    fetcher: "yahoo_finance+sec_edgar",
+    cadence: "daily",
+    sourceLabel: "Yahoo Finance + SEC",
+    sourceUrl: "https://finance.yahoo.com/quote/ARM",
     threshold: {
       elevated: 80,
       critical: 130,

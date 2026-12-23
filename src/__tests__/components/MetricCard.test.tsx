@@ -51,8 +51,58 @@ describe("MetricCard", () => {
 
   it("renders updated_at when current is provided", () => {
     render(<MetricCard definition={baseDef} current={entry(30, "2026-Q2")} />);
-    expect(screen.getByText(/Updated:/)).toBeInTheDocument();
+    expect(screen.getByText(/As of/)).toBeInTheDocument();
     expect(screen.getByText(/2026-Q2/)).toBeInTheDocument();
+  });
+
+  it("shows a stale badge when the value is stale", () => {
+    render(<MetricCard definition={baseDef} current={{ ...entry(30), stale: true }} />);
+    expect(screen.getByText("Stale")).toBeInTheDocument();
+  });
+
+  it("shows no stale badge when the value is fresh", () => {
+    render(<MetricCard definition={baseDef} current={{ ...entry(30), stale: false }} />);
+    expect(screen.queryByText("Stale")).not.toBeInTheDocument();
+  });
+
+  describe("history", () => {
+    const history = [
+      { period: "2026-03-31", value: 20 },
+      { period: "2026-06-30", value: 25 },
+      { period: "2026-09-30", value: 30 },
+    ];
+
+    it("draws a sparkline when there are at least two points", () => {
+      render(<MetricCard definition={baseDef} current={entry(30, "2026-09-30")} history={history} />);
+      expect(screen.getByTestId("sparkline")).toBeInTheDocument();
+    });
+
+    it("omits the sparkline with a single point", () => {
+      render(<MetricCard definition={baseDef} current={entry(30, "2026-09-30")} history={history.slice(-1)} />);
+      expect(screen.queryByTestId("sparkline")).not.toBeInTheDocument();
+    });
+
+    it("shows the change since the previous period", () => {
+      render(<MetricCard definition={baseDef} current={entry(30, "2026-09-30")} history={history} />);
+      expect(screen.getByText("+5.0%")).toHaveAttribute("title", "vs Jun 30, 2026");
+    });
+
+    it("hides the change when the value is unchanged", () => {
+      render(<MetricCard definition={baseDef} current={entry(25, "2026-09-30")} history={history.slice(0, 2).map((p) => ({ ...p, value: 25 }))} />);
+      expect(screen.queryByText(/^[+-]?0\.0%$/)).not.toBeInTheDocument();
+    });
+  });
+
+  it("links to the source", () => {
+    const def = { ...baseDef, sourceLabel: "NVIDIA filings", sourceUrl: "https://www.sec.gov/x" };
+    render(<MetricCard definition={def} current={entry(30)} />);
+    expect(screen.getByRole("link", { name: /NVIDIA filings/ })).toHaveAttribute("href", "https://www.sec.gov/x");
+  });
+
+  it("shows when an automatic metric updates next", () => {
+    const def = { ...baseDef, source: "auto" as const, cadence: "daily" as const };
+    render(<MetricCard definition={def} current={entry(30, "2026-12-23")} />);
+    expect(screen.getByText(/Updates daily/)).toBeInTheDocument();
   });
 
   it("shows 'Stable' badge for value below elevated threshold", () => {

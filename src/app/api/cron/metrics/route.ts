@@ -18,11 +18,18 @@
  * real ETL pipeline, the Transform step would normalise currencies, adjust for
  * seasonality, and apply outlier detection. We don't do any of that. It's fine.
  */
-import { db } from "@/lib/db";
-import { manualMetrics, metricSnapshots } from "@/lib/schema";
-import { getManualMetrics } from "@/lib/metrics/manual";
-import { fetchAutoMetrics } from "@/lib/metrics/fetchers";
+import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
+import { METRIC_MAP } from "@/config/metric-definitions";
+import { db } from "@/lib/db";
+import { fetchAutoMetrics } from "@/lib/metrics/fetchers";
+import { periodEnd } from "@/lib/metrics/period";
+import { recordHistory, type HistoryRow } from "@/lib/metrics/history";
+import { getManualMetrics } from "@/lib/metrics/manual";
+import { recordBubbleScore } from "@/lib/record-score";
+import { manualMetrics, metricSnapshots } from "@/lib/schema";
+
+export const maxDuration = 120;
 
 function isAuthorized(req: NextRequest): boolean {
   const auth = req.headers.get("authorization");
@@ -40,8 +47,11 @@ export async function GET(req: NextRequest) {
   const stored: string[] = [];
 
   try {
-    // 1. Ingest manual metrics
-    const manuals = getManualMetrics();
+    // 1. Ingest manual metrics. Auto metrics are skipped so a stale JSON seed
+    //    never overwrites a fetched value.
+    const manuals = getManualMetrics().filter(
+      (m) => METRIC_MAP[m.metric_key]?.source !== "auto"
+    );
     for (const m of manuals) {
       await db
         .insert(manualMetrics)
@@ -73,21 +83,22 @@ export async function GET(req: NextRequest) {
       stored.push(m.metric_key);
     }
 
-    // 2. Ingest auto-fetched metrics (overrides manual if available)
-    const autoMetrics = await fetchAutoMetrics();
+    // 2. Ingest auto-fetched metrics
+    const { metrics: autoMetrics, failures } = await fetchAutoMetrics();
     for (const m of autoMetrics) {
+      const label = METRIC_MAP[m.metric_key]?.label ?? m.metric_key;
       await db
         .insert(manualMetrics)
         .values({
           metricKey: m.metric_key,
           value: m.value,
-          label: m.metric_key,
+          label,
           unit: m.unit,
-          updatedAt: now,
+          updatedAt: m.as_of,
         })
         .onConflictDoUpdate({
           target: manualMetrics.metricKey,
-          set: { value: m.value, updatedAt: now },
+          set: { value: m.value, label, unit: m.unit, updatedAt: m.as_of },
         });
 
       await db.insert(metricSnapshots).values({
@@ -100,8 +111,48 @@ export async function GET(req: NextRequest) {
 
       stored.push(`${m.metric_key} (auto)`);
     }
+    if (failures.length > 0) {
+      console.error("[cron/metrics] auto-fetch failures:", failures);
+    }
 
-    return NextResponse.json({ ok: true, stored, timestamp: now });
+    // 3. Record per-period history (backfilled from sources where available)
+    const history: HistoryRow[] = [
+      ...manuals.flatMap((m) => {
+        const end = periodEnd(m.updated_at);
+        return end
+          ? [{ metricKey: m.metric_key, period: end.toISOString().slice(0, 10), value: m.value, source: "manual" }]
+          : [];
+      }),
+      ...autoMetrics.flatMap((m) =>
+        (m.history ?? [{ period: m.as_of, value: m.value }]).map((p) => ({
+          metricKey: m.metric_key,
+          period: p.period,
+          value: p.value,
+          source: m.source,
+        }))
+      ),
+    ];
+    let historyError: string | undefined;
+    try {
+      await recordHistory(history, now);
+    } catch (err) {
+      historyError = String(err);
+      console.error("[cron/metrics] could not record history (run `npm run db:push`?):", err);
+    }
+
+    // 4. Score from the freshly stored values, then rebuild the dashboard
+    const score = await recordBubbleScore();
+    revalidatePath("/");
+
+    return NextResponse.json({
+      ok: failures.length === 0,
+      stored,
+      failures,
+      historyPoints: history.length,
+      historyError,
+      score: { score: score.score, level: score.level },
+      timestamp: now,
+    });
   } catch (err) {
     console.error("[cron/metrics] error:", err);
     return NextResponse.json(

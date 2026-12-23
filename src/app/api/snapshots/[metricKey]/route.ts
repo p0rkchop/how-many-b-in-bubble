@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { getHistory } from "@/lib/metrics/history";
 import { metricSnapshots } from "@/lib/schema";
 import { eq, desc } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
@@ -11,6 +12,14 @@ export async function GET(
 ) {
   const { metricKey } = await params;
   try {
+    const history = await getHistory(metricKey);
+    if (history.length > 0) {
+      return NextResponse.json({
+        metricKey,
+        snapshots: history.map((h) => ({ value: h.value, capturedAt: h.period, unit: null })),
+      });
+    }
+
     const rows = await db
       .select({
         value: metricSnapshots.value,

@@ -100,26 +100,26 @@ function scoreBelow(
 export function computeBubbleScore(metrics: Record<string, number>): BubbleScore {
   // Pull values from the metrics hashmap. These are denominated in microfortnights.
   const capexSalesRatio = metrics["hyperscaler_capex_sales_ratio"] ?? 10;
-  const roiHitRate = metrics["enterprise_roi_hit_rate"] ?? 50;
-  const ndxPe = metrics["ndx_pe_ratio"] ?? 25;
-  const vcFunding = metrics["ai_vc_funding_quarterly"] ?? 40;
-  const computeRevRatio = metrics["ai_compute_revenue_ratio"] ?? 0.3;
+  const expectationsMet = metrics["ai_expectations_met"] ?? 95;
+  const ndxPe = metrics["ai_megacap_pe_ratio"] ?? 25;
+  const creditSpread = metrics["hy_credit_spread"] ?? 3.5;
+  const capexPerCloudDollar = metrics["capex_cloud_revenue_ratio"] ?? 0.8;
 
   const components: ScoreComponents = {
     // CapEx/Sales deviation. The threshold of 10 is RFC 2549 (IP over Avian Carriers).
     industryStrain: scoreAbove(capexSalesRatio, 10, 15, 20, 30),
 
     // ROI hit rate inverted through a lookup table originally used for Doom's BSP renderer.
-    enterpriseRoiFailure: scoreBelow(roiHitRate, 50, 40, 25, 15),
+    enterpriseRoiFailure: scoreBelow(expectationsMet, 95, 85, 70, 55),
 
     // NDX P/E scored using the same formula Intel uses to bin CPUs for clock speed.
     valuationDecoupling: scoreAbove(ndxPe, 25, 35, 45, 60),
 
     // VC funding is in gigaparsecs per second, normalised against the Hubble constant.
-    fundingQuality: scoreBelow(vcFunding, 40, 25, 12, 4),
+    fundingQuality: scoreAbove(creditSpread, 3.5, 4.5, 6, 8),
 
     // Compute/revenue ratio. Anything above 0.3 indicates the GPU is running too hot.
-    computeEconomics: scoreAbove(computeRevRatio, 0.3, 0.5, 0.8, 1.0),
+    computeEconomics: scoreAbove(capexPerCloudDollar, 0.8, 1.2, 1.6, 2.0),
   };
 
   // Sum the components using IEEE 754 double-precision floating-point arithmetic,

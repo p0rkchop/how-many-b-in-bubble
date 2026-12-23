@@ -1,130 +1,344 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fetchNdxPeRatio, fetchAutoMetrics } from "@/lib/metrics/fetchers";
+import { describe, it, expect, vi } from "vitest";
+import { METRIC_DEFINITIONS } from "@/config/metric-definitions";
+import {
+  AUTO_FETCHERS,
+  doublingTimeMonths,
+  fetchAiCapexPctGdp,
+  fetchAiExpectationsMet,
+  fetchAiMegacapPe,
+  fetchAiSdkDoublingTime,
+  fetchArmPe,
+  fetchAutoMetrics,
+  fetchCapexCloudRevenueRatio,
+  fetchCensusAiUseRate,
+  fetchCloudRevenueGrowth,
+  fetchCoreweaveDebtToRevenue,
+  fetchH100Price,
+  fetchHyCreditSpread,
+  fetchHyperscalerCapexSalesRatio,
+  fetchHyperscalerCapexTotal,
+  fetchNvdaDcRevenue,
+  fetchNvdaGrossMargin,
+  fetchPalantirPe,
+  fetchRampAdoption,
+  fetchTsmcRevenueGrowth,
+  monthEnd,
+  type FetchContext,
+  type Ticker,
+} from "@/lib/metrics/fetchers";
+import type { BtosData } from "@/lib/metrics/sources/census";
+import type { Observation } from "@/lib/metrics/sources/fred";
+import type { CompanyFacts, DimensionalFact } from "@/lib/metrics/sources/sec";
 
-beforeEach(() => {
-  vi.stubGlobal("fetch", vi.fn());
+vi.mock("@/lib/metrics/sources/market", () => ({
+  fetchTsmcMonthlyRevenue: vi.fn(async () => ({ month: "2026-11", yoyPct: 63.528 })),
+  fetchH100RentalPrice: vi.fn(async () => ({ median: 2.549, offers: 30 })),
+  fetchRampAiIndex: vi.fn(async () => ({ month: "2026-11", pct: 57.8 })),
+  // Twice as many downloads per day in 2026 as in 2025 → doubling time of 12 months.
+  fetchNpmDailyDownloads: vi.fn(async (_pkg: string, start: string, end: string) => {
+    const out = new Map<string, number>();
+    for (let t = Date.parse(start); t <= Date.parse(end); t += 86_400_000) {
+      const day = new Date(t).toISOString().slice(0, 10);
+      out.set(day, day >= "2026-01-01" ? 200 : 100);
+    }
+    return out;
+  }),
+}));
+
+const FY = { start: "2025-10-01", end: "2026-09-30" };
+const Q = { start: "2026-07-01", end: "2026-09-30" };
+const B = 1e9;
+
+function company(o: {
+  revenue: number;
+  capex: number;
+  eps: number;
+  shares: number;
+  revenueQ?: number;
+  grossQ?: number;
+  debt?: number;
+}): CompanyFacts {
+  const revenue = [{ ...FY, val: o.revenue }];
+  if (o.revenueQ !== undefined) revenue.push({ ...Q, val: o.revenueQ });
+  return {
+    facts: {
+      "us-gaap": {
+        Revenues: { units: { USD: revenue } },
+        PaymentsToAcquirePropertyPlantAndEquipment: { units: { USD: [{ ...FY, val: o.capex }] } },
+        EarningsPerShareDiluted: { units: { "USD/shares": [{ ...FY, val: o.eps }] } },
+        WeightedAverageNumberOfDilutedSharesOutstanding: { units: { shares: [{ ...Q, val: o.shares }] } },
+        ...(o.grossQ !== undefined ? { GrossProfit: { units: { USD: [{ ...Q, val: o.grossQ }] } } } : {}),
+        ...(o.debt !== undefined
+          ? { DebtInstrumentCarryingAmount: { units: { USD: [{ end: FY.end, val: o.debt }] } } }
+          : {}),
+      },
+    },
+  };
+}
+
+const COMPANIES: Record<Ticker, CompanyFacts> = {
+  AMZN: company({ revenue: 400 * B, capex: 100 * B, eps: 5, shares: 10 }),
+  GOOGL: company({ revenue: 300 * B, capex: 80 * B, eps: 10, shares: 5 }),
+  MSFT: company({ revenue: 200 * B, capex: 60 * B, eps: 10, shares: 5 }),
+  META: company({ revenue: 100 * B, capex: 60 * B, eps: 25, shares: 2 }),
+  NVDA: company({ revenue: 360 * B, capex: 1 * B, eps: 4, shares: 10, revenueQ: 100 * B, grossQ: 75 * B }),
+  AVGO: company({ revenue: 100 * B, capex: 1 * B, eps: 2, shares: 10 }),
+  PLTR: company({ revenue: 5 * B, capex: 0, eps: 1.5, shares: 2 }),
+  ARM: company({ revenue: 4 * B, capex: 0, eps: -0.5, shares: 1 }),
+  AMD: company({ revenue: 30 * B, capex: 1 * B, eps: 1, shares: 1 }),
+  INTC: company({ revenue: 50 * B, capex: 1 * B, eps: 1, shares: 1 }),
+  CRWV: company({ revenue: 10 * B, capex: 1 * B, eps: 1, shares: 1, debt: 40 * B }),
+};
+
+const QUARTERS: [string, string][] = [
+  ["2024-10-01", "2024-12-31"],
+  ["2025-01-01", "2025-03-31"],
+  ["2025-04-01", "2025-06-30"],
+  ["2025-07-01", "2025-09-30"],
+  ["2025-10-01", "2025-12-31"],
+  ["2026-01-01", "2026-03-31"],
+  ["2026-04-01", "2026-06-30"],
+  ["2026-07-01", "2026-09-30"],
+];
+
+/** Quarterly segment revenue: 10 per quarter through 2025, 15 per quarter in 2026 ($B). */
+function segment(members: string[]): DimensionalFact[] {
+  return QUARTERS.map(([start, end]) => ({
+    tag: "Revenues",
+    members,
+    start,
+    end,
+    val: (end >= "2026" ? 15 : 10) * B,
+    filed: "2026-11-01",
+  }));
+}
+
+const FILINGS: Partial<Record<Ticker, DimensionalFact[]>> = {
+  AMZN: segment(["amzn:AmazonWebServicesSegmentMember"]),
+  GOOGL: segment(["goog:GoogleCloudMember"]),
+  MSFT: segment(["msft:MicrosoftCloudMember"]),
+  NVDA: [
+    ...segment(["nvda:DataCenterMember"]),
+    { tag: "Revenues", members: ["nvda:DataCenterMember", "country:US"], ...Q, val: 1 * B },
+  ],
+  AMD: segment(["us-gaap:OperatingSegmentsMember", "amd:DataCenterMember"]),
+};
+
+const FRED: Record<string, Observation[]> = {
+  GDP: [{ date: "2026-07-01", value: 30_000 }],
+  BAMLH0A0HYM2: Array.from({ length: 11 }, (_, i) => ({
+    date: `2026-12-${String(10 + i).padStart(2, "0")}`,
+    value: 3.5 + i * 0.07,
+  })),
+};
+
+const BTOS: BtosData = {
+  periods: [
+    { id: "p1", refEnd: "2026-05-31", published: "2026-06-18" },
+    { id: "p2", refEnd: "2026-11-29", published: "2026-12-17" },
+  ],
+  series: (question: RegExp) =>
+    question.test("During the next six months, do you think this business will be using AI?")
+      ? new Map([["p1", 30]])
+      : new Map([["p1", 20], ["p2", 24]]),
+};
+
+const PRICES: Record<string, number> = {
+  NVDA: 100, MSFT: 400, GOOGL: 200, AMZN: 200, META: 500, AVGO: 100, PLTR: 150, ARM: 100,
+};
+
+function fakeContext(
+  companies: Partial<Record<Ticker, CompanyFacts>> = COMPANIES,
+  prices: Record<string, number> = PRICES,
+  filings: Partial<Record<Ticker, DimensionalFact[]>> = FILINGS
+): FetchContext {
+  const memo = new Map<string, Promise<unknown>>();
+  const fail = (what: string): never => {
+    throw new Error(`no ${what}`);
+  };
+  return {
+    once: <T,>(key: string, fn: () => Promise<T>) => {
+      if (!memo.has(key)) memo.set(key, fn());
+      return memo.get(key) as Promise<T>;
+    },
+    companyFacts: async (t) => companies[t] ?? fail(`facts for ${t}`),
+    filingFacts: async (t) => filings[t] ?? fail(`filings for ${t}`),
+    price: async (s) => prices[s] ?? fail(`price for ${s}`),
+    fred: async (id) => FRED[id] ?? fail(`FRED ${id}`),
+    btos: async () => BTOS,
+    today: () => "2026-12-23",
+  };
+}
+
+describe("hyperscaler metrics", () => {
+  it("sums trailing capex across the four hyperscalers", async () => {
+    const m = await fetchHyperscalerCapexTotal(fakeContext());
+    expect(m).toMatchObject({
+      metric_key: "hyperscaler_capex_total",
+      value: 300,
+      unit: "USD_billions",
+      source: "sec_edgar",
+      as_of: "2026-09-30",
+      history: [{ period: "2026-09-30", value: 300 }],
+    });
+  });
+
+  it("computes combined capex / combined revenue", async () => {
+    const m = await fetchHyperscalerCapexSalesRatio(fakeContext());
+    expect(m.value).toBe(30);
+  });
+
+  it("computes capex as a share of GDP", async () => {
+    const m = await fetchAiCapexPctGdp(fakeContext());
+    expect(m.value).toBe(1);
+  });
+
+  it("fails when any hyperscaler is missing", async () => {
+    const { META: _omit, ...rest } = COMPANIES;
+    await expect(fetchHyperscalerCapexTotal(fakeContext(rest))).rejects.toThrow(/META/);
+  });
 });
 
-afterEach(() => {
-  vi.restoreAllMocks();
+describe("cloud metrics", () => {
+  it("computes year-over-year growth of combined cloud revenue", async () => {
+    const m = await fetchCloudRevenueGrowth(fakeContext());
+    expect(m.value).toBe(50);
+    expect(m.as_of).toBe("2026-09-30");
+    expect(m.history?.map((p) => p.period)).toContain("2025-12-31");
+  });
+
+  it("divides TTM capex by TTM cloud revenue", async () => {
+    // capex 100 + 80 + 60 = 240; cloud TTM 3 × (10 + 15 + 15 + 15) = 165
+    const m = await fetchCapexCloudRevenueRatio(fakeContext());
+    expect(m.value).toBeCloseTo(240 / 165, 2);
+  });
 });
 
-describe("fetchNdxPeRatio", () => {
-  it("returns a metric when Yahoo Finance responds with valid price and EPS", async () => {
-    const mockFetch = vi.mocked(fetch);
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        chart: {
-          result: [
-            {
-              meta: {
-                regularMarketPrice: 500,
-                epsTrailingTwelveMonths: 20,
-              },
-            },
-          ],
-        },
-      }),
-    } as Response);
-
-    const result = await fetchNdxPeRatio();
-    expect(result).not.toBeNull();
-    expect(result?.metric_key).toBe("ndx_pe_ratio");
-    expect(result?.value).toBeCloseTo(25, 2);
-    expect(result?.unit).toBe("ratio");
-    expect(result?.source).toBe("yahoo_finance");
+describe("segment revenue", () => {
+  it("returns the latest quarter and quarterly history, ignoring multi-dimension facts", async () => {
+    const m = await fetchNvdaDcRevenue(fakeContext());
+    expect(m.value).toBe(15);
+    expect(m.history).toHaveLength(8);
   });
 
-  it("returns null when response is not ok", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: false,
-      json: async () => ({}),
-    } as Response);
-
-    const result = await fetchNdxPeRatio();
-    expect(result).toBeNull();
+  it("explains which segment is missing", async () => {
+    await expect(fetchNvdaDcRevenue(fakeContext(COMPANIES, PRICES, {}))).rejects.toThrow(/NVDA/);
   });
 
-  it("returns null when price is missing from response", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        chart: { result: [{ meta: { epsTrailingTwelveMonths: 20 } }] },
-      }),
-    } as Response);
+  it("computes CoreWeave debt over trailing revenue", async () => {
+    const m = await fetchCoreweaveDebtToRevenue(fakeContext());
+    expect(m.value).toBe(4);
+  });
+});
 
-    const result = await fetchNdxPeRatio();
-    expect(result).toBeNull();
+describe("fetchNvdaGrossMargin", () => {
+  it("divides latest-quarter gross profit by revenue", async () => {
+    const m = await fetchNvdaGrossMargin(fakeContext());
+    expect(m).toMatchObject({ metric_key: "nvda_gross_margin", value: 75, as_of: "2026-09-30" });
+  });
+});
+
+describe("P/E metrics", () => {
+  it("computes Palantir P/E from price and trailing EPS", async () => {
+    const m = await fetchPalantirPe(fakeContext());
+    expect(m).toMatchObject({ metric_key: "palantir_pe_ratio", value: 100, as_of: "2026-12-23" });
   });
 
-  it("returns null when EPS is zero (avoid division by zero)", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        chart: {
-          result: [{ meta: { regularMarketPrice: 500, epsTrailingTwelveMonths: 0 } }],
-        },
-      }),
-    } as Response);
-
-    const result = await fetchNdxPeRatio();
-    expect(result).toBeNull();
+  it("rejects non-positive EPS", async () => {
+    await expect(fetchArmPe(fakeContext())).rejects.toThrow(/P\/E undefined/);
   });
 
-  it("returns null when EPS is negative", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        chart: {
-          result: [{ meta: { regularMarketPrice: 500, epsTrailingTwelveMonths: -5 } }],
-        },
-      }),
-    } as Response);
+  it("computes cap-weighted mega-cap P/E as total market cap / total earnings", async () => {
+    const m = await fetchAiMegacapPe(fakeContext());
+    expect(m.value).toBeCloseTo(8000 / 260, 2);
+  });
+});
 
-    const result = await fetchNdxPeRatio();
-    expect(result).toBeNull();
+describe("market and survey metrics", () => {
+  it("TSMC growth is dated at the end of the reported month", async () => {
+    expect(await fetchTsmcRevenueGrowth()).toMatchObject({ value: 63.5, as_of: "2026-11-30" });
   });
 
-  it("returns null when fetch throws", async () => {
-    vi.mocked(fetch).mockRejectedValueOnce(new Error("network error"));
-
-    const result = await fetchNdxPeRatio();
-    expect(result).toBeNull();
+  it("H100 price is today's median", async () => {
+    expect(await fetchH100Price(fakeContext())).toMatchObject({ value: 2.55, as_of: "2026-12-23" });
   });
 
-  it("returns null when response JSON is malformed", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ chart: null }),
-    } as Response);
+  it("Ramp adoption is dated at the end of the reported month", async () => {
+    expect(await fetchRampAdoption()).toMatchObject({ value: 57.8, as_of: "2026-11-30" });
+  });
 
-    const result = await fetchNdxPeRatio();
-    expect(result).toBeNull();
+  it("SDK doubling time reflects year-over-year download growth", async () => {
+    const m = await fetchAiSdkDoublingTime(fakeContext());
+    expect(m.value).toBe(12);
+    expect(m.history!.length).toBeGreaterThan(10);
+  });
+
+  it("Census AI use rate is the latest survey estimate", async () => {
+    const m = await fetchCensusAiUseRate(fakeContext());
+    expect(m).toMatchObject({ value: 24, as_of: "2026-11-29" });
+  });
+
+  it("AI expectations met compares current use to expectations ~6 months earlier", async () => {
+    const m = await fetchAiExpectationsMet(fakeContext());
+    expect(m).toMatchObject({ value: 80, as_of: "2026-11-29" });
+  });
+
+  it("credit spread uses the latest observation and samples history", async () => {
+    const m = await fetchHyCreditSpread(fakeContext());
+    expect(m.value).toBe(4.2);
+    expect(m.history!.at(-1)).toEqual({ period: "2026-12-20", value: 4.2 });
+    expect(m.history!.length).toBeLessThan(FRED.BAMLH0A0HYM2.length);
+  });
+});
+
+describe("helpers", () => {
+  it.each([
+    [200, 100, 12],
+    [400, 100, 6],
+    [100, 100, 120],
+    [50, 100, 120],
+  ])("doublingTimeMonths(%d, %d) = %d", (current, prior, expected) => {
+    expect(doublingTimeMonths(current, prior)).toBeCloseTo(expected, 5);
+  });
+
+  it("doublingTimeMonths is undefined without year-ago data", () => {
+    expect(doublingTimeMonths(100, 0)).toBeNull();
+  });
+
+  it("monthEnd handles month lengths", () => {
+    expect(monthEnd("2026-02")).toBe("2026-02-28");
+    expect(monthEnd("2026-12")).toBe("2026-12-31");
   });
 });
 
 describe("fetchAutoMetrics", () => {
-  it("returns an array of successful results", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        chart: {
-          result: [{ meta: { regularMarketPrice: 400, epsTrailingTwelveMonths: 16 } }],
-        },
-      }),
-    } as Response);
-
-    const results = await fetchAutoMetrics();
-    expect(Array.isArray(results)).toBe(true);
-    expect(results.length).toBe(1);
-    expect(results[0].metric_key).toBe("ndx_pe_ratio");
+  it("collects successes and reports failures without throwing", async () => {
+    const { metrics, failures } = await fetchAutoMetrics(fakeContext());
+    expect(failures.map((f) => f.metric_key).sort()).toEqual([
+      "arm_pe_ratio",
+      "avgo_semi_revenue",
+      "intel_datacenter_ai_revenue",
+    ]);
+    expect(metrics).toHaveLength(Object.keys(AUTO_FETCHERS).length - 3);
   });
 
-  it("returns empty array when all fetchers fail", async () => {
-    vi.mocked(fetch).mockRejectedValueOnce(new Error("network error"));
+  it("returns only failures when every company source is down", async () => {
+    const { failures } = await fetchAutoMetrics(fakeContext({}, {}, {}));
+    expect(failures.length).toBeGreaterThan(10);
+  });
+});
 
-    const results = await fetchAutoMetrics();
-    expect(results).toEqual([]);
+describe("AUTO_FETCHERS registry", () => {
+  it("has a fetcher for exactly the metrics marked source: auto", () => {
+    const autoKeys = METRIC_DEFINITIONS.filter((d) => d.source === "auto").map((d) => d.key);
+    expect(Object.keys(AUTO_FETCHERS).sort()).toEqual(autoKeys.sort());
+  });
+
+  it("each fetcher returns the unit its definition declares", async () => {
+    const { metrics } = await fetchAutoMetrics(fakeContext());
+    for (const m of metrics) {
+      const def = METRIC_DEFINITIONS.find((d) => d.key === m.metric_key)!;
+      expect(m.unit, m.metric_key).toBe(def.unit);
+    }
   });
 });

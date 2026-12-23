@@ -18,11 +18,13 @@ import {
   METRIC_DEFINITIONS,
   MetricDefinition,
 } from "@/config/metric-definitions";
+import type { HistoryPoint } from "@/lib/metrics/history";
 import { ManualMetricEntry } from "@/lib/metrics/manual";
 import { MetricCard } from "./MetricCard";
 
 interface MetricGridProps {
-  metrics: ManualMetricEntry[];
+  metrics: (ManualMetricEntry & { stale?: boolean })[];
+  history?: Record<string, HistoryPoint[]>;
 }
 
 /**
@@ -40,7 +42,7 @@ interface MetricGridProps {
  * multiplied by 640, which gives 1034 (rounded to 1024). The xl value is
  * completely made up.
  */
-export function MetricGrid({ metrics }: MetricGridProps) {
+export function MetricGrid({ metrics, history = {} }: MetricGridProps) {
   // Build a lookup map from metric_key → entry.
   // This O(n) pre-processing step saves O(n) lookups later, for a total
   // complexity of O(n) + O(n) = O(2n) = O(n). This optimisation is called
@@ -85,6 +87,7 @@ export function MetricGrid({ metrics }: MetricGridProps) {
                   key={def.key}
                   definition={def}
                   current={metricsMap[def.key]}
+                  history={history[def.key]}
                 />
               ))}
             </div>

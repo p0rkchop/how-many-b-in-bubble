@@ -81,51 +81,21 @@ CREATE TABLE bubble_score_snapshots (
 
 ## Metrics Catalog
 
-### Hyperscalers (Amazon, Google, Microsoft, Meta)
+The canonical list (labels, units, thresholds, cadence, source links) is
+`src/config/metric-definitions.ts`; fetchers live in `src/lib/metrics/fetchers.ts` and the
+per-source clients in `src/lib/metrics/sources/`. See the README for a source-by-source table.
 
-| Metric | Key | Source | Refresh |
-|---|---|---|---|
-| AI CapEx (aggregate $B) | `hyperscaler_capex_total` | Manual / SEC filings | Quarterly |
-| CapEx-to-Sales Ratio | `hyperscaler_capex_sales_ratio` | Manual / computed | Quarterly |
-| Cloud AI Revenue Growth (YoY %) | `cloud_ai_revenue_growth` | Yahoo Finance / earnings | Quarterly |
+Every metric except `softbank_ai_commitment` is fetched automatically. Segment revenue
+(NVIDIA Data Center, AWS, Google Cloud, Microsoft Cloud, AMD, Intel, Broadcom) is not in
+SEC's company-facts API, so it is parsed from the XBRL instance documents of each company's
+last five 10-Q/10-K filings.
 
-> **Threshold**: CapEx/Sales ratio historically ~10%; readings above **20–25%** enter danger zone.
+### `metric_history` table
 
-### Hardware & Manufacturers (NVIDIA, AMD, TSMC)
-
-| Metric | Key | Source | Refresh |
-|---|---|---|---|
-| NVIDIA Data Center Revenue ($B) | `nvda_dc_revenue` | Yahoo Finance | Quarterly |
-| NVIDIA Gross Margin (%) | `nvda_gross_margin` | Yahoo Finance | Quarterly |
-| AMD Data Center Revenue ($B) | `amd_dc_revenue` | Yahoo Finance | Quarterly |
-| GPU Supply Chain Lead Time (weeks) | `gpu_lead_time_weeks` | Manual | Monthly |
-
-> **Threshold**: Gross margin contraction signals supply catching demand. Lead time collapse signals demand cooling.
-
-### Software & Pure-Play AI (OpenAI, Anthropic, SaaS)
-
-| Metric | Key | Source | Refresh |
-|---|---|---|---|
-| ARR Doubling Time (months) | `ai_saas_arr_doubling_time` | Manual / public reports | Quarterly |
-| Compute-to-Revenue Ratio | `ai_compute_revenue_ratio` | Manual / public reports | Quarterly |
-
-### Enterprise (The Buyers)
-
-| Metric | Key | Source | Refresh |
-|---|---|---|---|
-| AI Spend per Employee (USD) | `enterprise_ai_spend_per_employee` | Manual / surveys | Semi-annual |
-| Enterprise AI ROI ($ per $ spent) | `enterprise_ai_roi` | Manual / surveys | Semi-annual |
-| % AI Initiatives Meeting Expected ROI | `enterprise_roi_hit_rate` | Manual / surveys | Semi-annual |
-
-> **Baseline**: US avg ~$2,068/employee in 2026. ROI avg ~$3.70 overall, but ~$1.20 for pilots.
-
-### Valuation & Macro
-
-| Metric | Key | Source | Refresh |
-|---|---|---|---|
-| Nasdaq 100 P/E Ratio | `ndx_pe_ratio` | Yahoo Finance | Daily |
-| AI VC Funding ($B, quarterly) | `ai_vc_funding_quarterly` | Manual / Crunchbase reports | Quarterly |
-| AI CapEx as % of US GDP | `ai_capex_pct_gdp` | Manual / computed | Annual |
+One row per metric per reporting period (`metric_key`, `period` ISO date, `value`). The cron
+upserts the history each source provides (quarters from filings, biweekly Census periods,
+weekly credit-spread samples, weekly npm windows) plus today's value for daily metrics.
+Apply schema changes with `npm run db:push`.
 
 ---
 
@@ -147,11 +117,13 @@ A **0–100 composite index** computed server-side at each cron run and stored i
 
 Each sub-metric is normalized to a 0–20 sub-score:
 
-1. **Industry Strain** — CapEx/Sales ratio deviation from 10% historical baseline
-2. **Enterprise ROI Failure Rate** — % of initiatives missing expected ROI
-3. **Valuation Decoupling** — Nasdaq 100 P/E relative to 10-year average
-4. **Funding Quality** — VC funding trend (contracting = danger)
-5. **Compute Economics** — Compute-to-Revenue ratio trend for pure-play AI
+| Component | Metric | Safe → Elevated → Critical → Burst |
+|---|---|---|
+| **Industry Strain** | `hyperscaler_capex_sales_ratio` (%) | 10 → 15 → 20 → 30 |
+| **Enterprise ROI Failure** | `ai_expectations_met`: firms using AI ÷ firms that expected to six months earlier (%) | 95 → 85 → 70 → 55 (lower is worse) |
+| **Valuation Decoupling** | `ai_megacap_pe_ratio` | 25 → 35 → 45 → 60 |
+| **Funding Quality** | `hy_credit_spread` (%) | 3.5 → 4.5 → 6 → 8 |
+| **Compute Economics** | `capex_cloud_revenue_ratio` | 0.8 → 1.2 → 1.6 → 2.0 |
 
 ---
 
@@ -234,16 +206,14 @@ CRON_SECRET=your-secret        # passed as Bearer token to cron routes
     {
       "path": "/api/cron/metrics",
       "schedule": "0 8 * * *"
-    },
-    {
-      "path": "/api/cron/score",
-      "schedule": "15 8 * * *"
     }
   ]
 }
 ```
 
-Metrics scrape runs daily at 8 AM UTC (Vercel Hobby plan); score is computed 15 minutes after.
+Runs daily at 8 AM UTC (Vercel Hobby plan). The job ingests manual metrics, fetches
+automatic metrics, computes the score, and revalidates `/`. `/api/cron/score` remains
+available for recomputing the score on demand.
 
 ---
 

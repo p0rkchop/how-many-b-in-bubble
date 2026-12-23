@@ -11,6 +11,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { MetricDefinition } from "@/config/metric-definitions";
+import { formatMetricValue } from "@/lib/format";
 
 interface Snapshot {
   value: number;
@@ -25,19 +26,11 @@ interface ScoreDrillDownProps {
   onClose: () => void;
 }
 
-function formatVal(value: number, unit: string): string {
-  if (unit === "USD_billions") return `$${value.toFixed(1)}B`;
-  if (unit === "USD") return `$${value.toLocaleString()}`;
-  if (unit === "percent") return `${value.toFixed(1)}%`;
-  if (unit === "ratio") return value.toFixed(2);
-  if (unit === "weeks") return `${value} wks`;
-  if (unit === "months") return `${value} mo`;
-  return String(value);
-}
+const formatVal = formatMetricValue;
 
 function formatDate(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit", timeZone: "UTC" });
 }
 
 export function ScoreDrillDown({

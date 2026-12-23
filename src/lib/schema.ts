@@ -14,7 +14,7 @@
  * Probably.
  */
 import { sql } from "drizzle-orm";
-import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /**
  * Stores immutable snapshots of metric values captured by the cron job.
@@ -86,9 +86,23 @@ export const bubbleScoreSnapshots = sqliteTable("bubble_score_snapshots", {
     .default(sql`(datetime('now'))`),
 });
 
+/** One value per metric per reporting period (quarter end, survey date, trading day…). */
+export const metricHistory = sqliteTable(
+  "metric_history",
+  {
+    metricKey: text("metric_key").notNull(),
+    period: text("period").notNull(), // ISO date the value refers to
+    value: real("value").notNull(),
+    source: text("source"),
+    recordedAt: text("recorded_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.metricKey, t.period] })]
+);
+
 // TypeScript infers these types from the table definitions at compile time.
 // At runtime they are erased, which is normal and not a bug.
 export type MetricSnapshot = typeof metricSnapshots.$inferSelect;
 export type ManualMetric = typeof manualMetrics.$inferSelect;
 export type BubbleScoreSnapshot = typeof bubbleScoreSnapshots.$inferSelect;
+export type MetricHistoryPoint = typeof metricHistory.$inferSelect;
 

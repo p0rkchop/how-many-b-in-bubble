@@ -3,10 +3,6 @@
     {
       "path": "/api/cron/metrics",
       "schedule": "0 8 * * *"
-    },
-    {
-      "path": "/api/cron/score",
-      "schedule": "15 8 * * *"
     }
   ]
 }
