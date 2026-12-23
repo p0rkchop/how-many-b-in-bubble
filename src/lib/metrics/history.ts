@@ -17,7 +17,33 @@ export interface HistoryPoint {
 const BATCH_SIZE = 200;
 const HISTORY_YEARS = 3;
 
+let tableReady: Promise<unknown> | null = null;
+
+/**
+ * Creates metric_history if it doesn't exist yet, so production picks up the table
+ * without a manual `db:push`. Mirrors the definition in schema.ts.
+ */
+export function ensureHistoryTable(): Promise<unknown> {
+  tableReady ??= db
+    .run(
+      sql`CREATE TABLE IF NOT EXISTS metric_history (
+        metric_key text NOT NULL,
+        period text NOT NULL,
+        value real NOT NULL,
+        source text,
+        recorded_at text NOT NULL,
+        PRIMARY KEY(metric_key, period)
+      )`
+    )
+    .catch((err) => {
+      tableReady = null;
+      throw err;
+    });
+  return tableReady;
+}
+
 export async function recordHistory(rows: HistoryRow[], recordedAt: string): Promise<void> {
+  await ensureHistoryTable();
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
     const batch = rows.slice(i, i + BATCH_SIZE).map((r) => ({ ...r, recordedAt }));
     await db
