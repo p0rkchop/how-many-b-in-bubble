@@ -216,16 +216,32 @@ export function rollingSum(quarters: PeriodValue[], window: number): PeriodValue
   return out;
 }
 
-/** Year-over-year % change for every point that has a value ~1 year earlier. */
-export function yoyGrowthSeries(series: PeriodValue[]): PeriodValue[] {
+/** % change versus the value `days` earlier (± `toleranceDays`), for every point that has one. */
+export function growthSeries(series: PeriodValue[], days: number, toleranceDays: number): PeriodValue[] {
   const out: PeriodValue[] = [];
   for (const p of series) {
-    const prior = series.find((q) => daysApart(q.end, Date.parse(p.end) - 365 * DAY_MS) <= 15);
+    const target = Date.parse(p.end) - days * DAY_MS;
+    const prior = series
+      .filter((q) => daysApart(q.end, target) <= toleranceDays)
+      .sort((a, b) => daysApart(a.end, target) - daysApart(b.end, target))[0];
     if (prior && prior.value !== 0) {
       out.push({ value: (p.value / prior.value - 1) * 100, end: p.end });
     }
   }
   return out;
+}
+
+/** Year-over-year % change for every point that has a value ~1 year earlier. */
+export function yoyGrowthSeries(series: PeriodValue[]): PeriodValue[] {
+  return growthSeries(series, 365, 15);
+}
+
+/** The latest point at or before `end` (allowing `maxLagDays` of staleness). */
+export function valueAsOf(series: PeriodValue[], end: string, maxLagDays: number): PeriodValue | undefined {
+  const t = Date.parse(end);
+  return series
+    .filter((p) => Date.parse(p.end) <= t + DAY_MS && t - Date.parse(p.end) <= maxLagDays * DAY_MS)
+    .at(-1);
 }
 
 /**
@@ -239,7 +255,12 @@ export function alignSeries(
   if (seriesList.length === 0) return [];
   const out: PeriodValue[] = [];
   for (const anchor of seriesList[0]) {
-    const matches = seriesList.map((s) => s.find((p) => daysApart(p.end, anchor.end) <= 10));
+    const t = Date.parse(anchor.end);
+    const matches = seriesList.map((s) =>
+      s
+        .filter((p) => daysApart(p.end, t) <= 10)
+        .sort((a, b) => daysApart(a.end, t) - daysApart(b.end, t))[0]
+    );
     if (matches.every(Boolean)) {
       const ends = matches.map((m) => m!.end).sort();
       out.push({ value: combine(matches.map((m) => m!.value)), end: ends[0] });

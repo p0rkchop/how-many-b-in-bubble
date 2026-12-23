@@ -59,8 +59,12 @@ describe("formatting", () => {
   it.each([
     [2.549, "USD_per_hour", "$2.55/hr"],
     [107.61, "USD_billions", "$107.6B"],
+    [-43.2, "USD_billions", "-$43.2B"],
     [120, "months", "120+ mo"],
     [3.3, "months", "3.3 mo"],
+    [1262, "bps", "1,262 bp"],
+    [64, "days", "64 days"],
+    [8.2, "multiple", "8.2×"],
   ])("formatMetricValue(%s, %s) = %s", (v, unit, expected) => {
     expect(formatMetricValue(v, unit)).toBe(expected);
   });

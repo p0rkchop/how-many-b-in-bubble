@@ -12,6 +12,13 @@
  * serve stale data from a Varnish cache in Stockholm that we no longer control.
  */
 import { fetchBtos, type BtosData } from "./sources/census";
+import {
+  dailyFiveYearSpreads,
+  fetchDtccCreditDay,
+  recentWeekdays,
+  type CdsTrade,
+} from "./sources/dtcc";
+import { fetchLabRunRates, type Lab, type RunRatePoint } from "./sources/labs";
 import { fetchSeries, type Observation } from "./sources/fred";
 import {
   fetchH100RentalPrice,
@@ -22,6 +29,7 @@ import {
 import {
   alignSeries,
   fetchCompanyFacts,
+  growthSeries,
   fetchFilingFacts,
   fetchRecentFilings,
   instantSeries,
@@ -32,12 +40,13 @@ import {
   segmentFacts,
   trailingTwelveMonths,
   ttmSeries,
+  valueAsOf,
   yoyGrowthSeries,
   type CompanyFacts,
   type DimensionalFact,
   type PeriodValue,
 } from "./sources/sec";
-import { fetchLatestPrice } from "./sources/yahoo";
+import { drawdownSeries, fetchLatestPrice, fetchWeeklyCloses, type PricePoint } from "./sources/yahoo";
 
 export interface HistoryPoint {
   period: string;
@@ -75,6 +84,7 @@ export const COMPANY_CIKS = {
   AMD: 2488,
   INTC: 50863,
   CRWV: 1769628,
+  ORCL: 1341439,
 } as const;
 
 export type Ticker = keyof typeof COMPANY_CIKS;
@@ -88,6 +98,9 @@ export const CLOUD_SEGMENTS: [Ticker, string][] = [
   ["GOOGL", "goog:GoogleCloudMember"],
   ["MSFT", "msft:MicrosoftCloudMember"],
 ];
+
+/** AI infrastructure stocks whose drawdowns make up the market-verdict component. */
+export const AI_INFRA_BASKET = ["NVDA", "AVGO", "AMD", "TSM", "ARM", "ORCL", "CRWV", "NBIS", "SMCI", "VRT"];
 
 export const AI_SDK_PACKAGES = ["openai", "@anthropic-ai/sdk", "ai", "@google/genai"];
 
@@ -114,11 +127,31 @@ export interface FetchContext {
   price(symbol: string): Promise<number>;
   fred(seriesId: string, since?: string): Promise<Observation[]>;
   btos(): Promise<BtosData>;
+  labRunRates(): Promise<Record<Lab, RunRatePoint[]>>;
+  weeklyCloses(symbol: string): Promise<PricePoint[]>;
+  cdsTrades(): Promise<CdsTrade[]>;
   once<T>(key: string, fn: () => Promise<T>): Promise<T>;
   today(): string;
 }
 
+const CDS_LOOKBACK_DAYS = 45;
+
+async function mapLimited<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    })
+  );
+  return out;
+}
+
 export function createFetchContext(): FetchContext {
+  const today = () => new Date().toISOString().slice(0, 10);
   const memo = new Map<string, Promise<unknown>>();
   const once = <T,>(key: string, fn: () => Promise<T>): Promise<T> => {
     if (!memo.has(key)) memo.set(key, fn());
@@ -137,7 +170,15 @@ export function createFetchContext(): FetchContext {
     price: (s) => once(`price:${s}`, () => fetchLatestPrice(s)),
     fred: (id, since) => once(`fred:${id}:${since ?? ""}`, () => fetchSeries(id, since)),
     btos: () => once("btos", fetchBtos),
-    today: () => new Date().toISOString().slice(0, 10),
+    labRunRates: () => once("labs", () => fetchLabRunRates(today())),
+    weeklyCloses: (s) => once(`closes:${s}`, () => fetchWeeklyCloses(s)),
+    cdsTrades: () =>
+      once("cds", async () => {
+        const days = recentWeekdays(today(), CDS_LOOKBACK_DAYS);
+        const settled = await mapLimited(days, 4, (d) => fetchDtccCreditDay(d).catch(() => []));
+        return settled.flat();
+      }),
+    today,
   };
 }
 
@@ -460,7 +501,153 @@ export async function fetchHyCreditSpread(ctx: FetchContext): Promise<FetchedMet
   return { ...m, history: m.history?.slice(-HISTORY_LIMIT) };
 }
 
+// ── Financing & credit (Zitron-style burst signals) ───────────────────────────
+
+const OCF_TAGS = ["NetCashProvidedByUsedInOperatingActivities"];
+const LONG_TERM_DEBT_TAGS = ["LongTermDebt", "LongTermDebtNoncurrent"];
+const sumValues = (v: number[]) => v.reduce((s, x) => s + x, 0);
+
+/** CapEx as % of operating cash flow for the four hyperscalers plus Oracle (TTM). */
+export async function fetchCapexToCashFlow(ctx: FetchContext): Promise<FetchedMetric> {
+  const [big4Capex, big4Ocf, orclCapex, orclOcf] = await Promise.all([
+    Promise.all(HYPERSCALERS.map((t) => ttmHistory(ctx, t, CAPEX_TAGS))).then((s) => alignSeries(s, sumValues)),
+    Promise.all(HYPERSCALERS.map((t) => ttmHistory(ctx, t, OCF_TAGS))).then((s) => alignSeries(s, sumValues)),
+    ttmHistory(ctx, "ORCL", CAPEX_TAGS),
+    ttmHistory(ctx, "ORCL", OCF_TAGS),
+  ]);
+  // Oracle's fiscal quarters end a month before the others; use its latest quarter as of each date.
+  const series = big4Capex.flatMap((c) => {
+    const o = valueAsOf(big4Ocf, c.end, 10);
+    const oc = valueAsOf(orclCapex, c.end, 100);
+    const oo = valueAsOf(orclOcf, c.end, 100);
+    return o && oc && oo ? [{ end: c.end, value: ((c.value + oc.value) / (o.value + oo.value)) * 100 }] : [];
+  });
+  return fromSeries("capex_to_cash_flow", "percent", "sec_edgar", series, 0);
+}
+
+/** Year-over-year growth in the four hyperscalers' combined long-term debt. */
+export async function fetchHyperscalerDebtGrowth(ctx: FetchContext): Promise<FetchedMetric> {
+  const debts = await Promise.all(
+    HYPERSCALERS.map(async (t) => instantSeries(pickFacts(await ctx.companyFacts(t), LONG_TERM_DEBT_TAGS, "USD")))
+  );
+  return fromSeries(
+    "hyperscaler_debt_growth", "percent", "sec_edgar",
+    yoyGrowthSeries(alignSeries(debts, sumValues)), 0
+  );
+}
+
+/** NVIDIA days sales outstanding: receivables ÷ quarterly revenue × 91. */
+export async function fetchNvdaDso(ctx: FetchContext): Promise<FetchedMetric> {
+  const cf = await ctx.companyFacts("NVDA");
+  const receivables = instantSeries(pickFacts(cf, ["AccountsReceivableNetCurrent"], "USD"));
+  const revenue = quarterlySeries(pickFacts(cf, REVENUE_TAGS, "USD"));
+  return fromSeries("nvda_dso", "days", "sec_edgar", alignSeries([receivables, revenue], ([a, r]) => (a / r) * 91), 0);
+}
+
+/** NVIDIA's private-company stakes plus guarantees for customers, as % of TTM revenue. */
+export async function fetchNvdaCustomerFinancing(ctx: FetchContext): Promise<FetchedMetric> {
+  const cf = await ctx.companyFacts("NVDA");
+  const stakes = instantSeries(pickFacts(cf, ["EquitySecuritiesWithoutReadilyDeterminableFairValueAmount"], "USD"));
+  const guarantees = instantSeries(pickFacts(cf, ["GuaranteeObligationsMaximumExposure"], "USD"));
+  const revenue = ttmSeries(pickFacts(cf, REVENUE_TAGS, "USD"));
+  const series = stakes.flatMap((s) => {
+    const rev = valueAsOf(revenue, s.end, 10);
+    if (!rev) return [];
+    const guarantee = valueAsOf(guarantees, s.end, 400)?.value ?? 0;
+    return [{ end: s.end, value: ((s.value + guarantee) / rev.value) * 100 }];
+  });
+  return fromSeries("nvda_customer_financing", "percent", "sec_edgar", series, 0);
+}
+
+/** NVIDIA operating cash flow as % of net income (TTM). */
+export async function fetchNvdaCashConversion(ctx: FetchContext): Promise<FetchedMetric> {
+  const [ocf, income] = await Promise.all([
+    ttmHistory(ctx, "NVDA", OCF_TAGS),
+    ttmHistory(ctx, "NVDA", ["NetIncomeLoss"]),
+  ]);
+  return fromSeries("nvda_cash_conversion", "percent", "sec_edgar", alignSeries([ocf, income], ([o, n]) => (o / n) * 100), 0);
+}
+
+function freeCashFlowFetcher(metricKey: string, t: Ticker) {
+  return async (ctx: FetchContext): Promise<FetchedMetric> => {
+    const [ocf, capex] = await Promise.all([ttmHistory(ctx, t, OCF_TAGS), ttmHistory(ctx, t, CAPEX_TAGS)]);
+    return fromSeries(metricKey, "USD_billions", "sec_edgar", alignSeries([ocf, capex], ([o, c]) => (o - c) / 1e9), 1);
+  };
+}
+
+export const fetchOracleFcf = freeCashFlowFetcher("oracle_fcf", "ORCL");
+export const fetchCoreweaveFcf = freeCashFlowFetcher("coreweave_fcf", "CRWV");
+
+/** Oracle's contracted backlog (remaining performance obligations) ÷ TTM revenue. */
+export async function fetchOracleRpoRatio(ctx: FetchContext): Promise<FetchedMetric> {
+  const cf = await ctx.companyFacts("ORCL");
+  const rpo = instantSeries(pickFacts(cf, ["RevenueRemainingPerformanceObligation"], "USD"));
+  const revenue = ttmSeries(pickFacts(cf, REVENUE_TAGS, "USD"));
+  return fromSeries("oracle_rpo_ratio", "multiple", "sec_edgar", alignSeries([rpo, revenue], ([p, r]) => p / r), 1);
+}
+
+function cdsFetcher(metricKey: string, name: RegExp, label: string) {
+  return async (ctx: FetchContext): Promise<FetchedMetric> => {
+    const days = dailyFiveYearSpreads(await ctx.cdsTrades(), name);
+    if (days.length === 0) throw new Error(`no usable ${label} 5-year CDS trades in the last ${CDS_LOOKBACK_DAYS} days`);
+    return fromSeries(metricKey, "bps", "dtcc", days.map((d) => ({ end: d.date, value: d.bps })), 0);
+  };
+}
+
+export const fetchOracleCds = cdsFetcher("oracle_cds_5y", /^oracle\s+(corporation|corp\.?|cop)\b/i, "Oracle");
+export const fetchCoreweaveCds = cdsFetcher("coreweave_cds_5y", /^coreweave[;,]?\s*inc/i, "CoreWeave");
+
+/** Median drawdown from 52-week closing highs across the AI infrastructure basket. */
+export async function fetchAiStockDrawdown(ctx: FetchContext): Promise<FetchedMetric> {
+  const series = await Promise.all(
+    AI_INFRA_BASKET.map(async (s) =>
+      drawdownSeries(await ctx.weeklyCloses(s)).map((d) => ({ end: d.date, value: d.pct }))
+    )
+  );
+  const median = (v: number[]) => {
+    const sorted = [...v].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  };
+  const m = fromSeries("ai_stock_drawdown", "percent", "yahoo_finance", alignSeries(series, median), 1);
+  return { ...m, as_of: ctx.today() };
+}
+
+// ── AI labs ───────────────────────────────────────────────────────────────────
+
+const labSeries = (points: RunRatePoint[]): PeriodValue[] =>
+  points.map((p) => ({ end: p.date, value: p.usdBillions }));
+
+function labRunRateFetcher(metricKey: string, lab: Lab) {
+  return async (ctx: FetchContext): Promise<FetchedMetric> =>
+    fromSeries(metricKey, "USD_billions", "06ai", labSeries((await ctx.labRunRates())[lab]), 1);
+}
+
+export const fetchOpenaiArr = labRunRateFetcher("openai_arr", "OpenAI");
+export const fetchAnthropicArr = labRunRateFetcher("anthropic_arr", "Anthropic");
+
+/** 13-week growth in OpenAI + Anthropic combined annualized revenue. */
+export async function fetchAiLabRevenueGrowth(ctx: FetchContext): Promise<FetchedMetric> {
+  const labs = await ctx.labRunRates();
+  const combined = alignSeries([labSeries(labs.OpenAI), labSeries(labs.Anthropic)], sumValues);
+  return fromSeries("ai_lab_revenue_growth", "percent", "06ai", growthSeries(combined, 91, 5), 1);
+}
+
 export const AUTO_FETCHERS: Record<string, (ctx: FetchContext) => Promise<FetchedMetric>> = {
+  ai_lab_revenue_growth: fetchAiLabRevenueGrowth,
+  openai_arr: fetchOpenaiArr,
+  anthropic_arr: fetchAnthropicArr,
+  capex_to_cash_flow: fetchCapexToCashFlow,
+  hyperscaler_debt_growth: fetchHyperscalerDebtGrowth,
+  oracle_cds_5y: fetchOracleCds,
+  coreweave_cds_5y: fetchCoreweaveCds,
+  nvda_dso: fetchNvdaDso,
+  nvda_customer_financing: fetchNvdaCustomerFinancing,
+  nvda_cash_conversion: fetchNvdaCashConversion,
+  oracle_fcf: fetchOracleFcf,
+  oracle_rpo_ratio: fetchOracleRpoRatio,
+  coreweave_fcf: fetchCoreweaveFcf,
+  ai_stock_drawdown: fetchAiStockDrawdown,
   hyperscaler_capex_total: fetchHyperscalerCapexTotal,
   hyperscaler_capex_sales_ratio: fetchHyperscalerCapexSalesRatio,
   cloud_revenue_growth: fetchCloudRevenueGrowth,

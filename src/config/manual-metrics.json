@@ -1,5 +1,109 @@
 [
   {
+    "metric_key": "ai_lab_revenue_growth",
+    "value": 36.9,
+    "label": "AI Lab Revenue Growth (13-Week %)",
+    "unit": "percent",
+    "updated_at": "2026-12-22",
+    "source_note": "Seed value; refreshed automatically from 06.ai tracker"
+  },
+  {
+    "metric_key": "openai_arr",
+    "value": 51.8,
+    "label": "OpenAI Annualized Revenue ($B)",
+    "unit": "USD_billions",
+    "updated_at": "2026-12-22",
+    "source_note": "Seed value; refreshed automatically from 06.ai tracker"
+  },
+  {
+    "metric_key": "anthropic_arr",
+    "value": 108.3,
+    "label": "Anthropic Annualized Revenue ($B)",
+    "unit": "USD_billions",
+    "updated_at": "2026-12-22",
+    "source_note": "Seed value; refreshed automatically from 06.ai tracker"
+  },
+  {
+    "metric_key": "capex_to_cash_flow",
+    "value": 95,
+    "label": "CapEx as % of Operating Cash Flow",
+    "unit": "percent",
+    "updated_at": "2026-09-30",
+    "source_note": "Seed value; refreshed automatically from SEC filings"
+  },
+  {
+    "metric_key": "hyperscaler_debt_growth",
+    "value": 184,
+    "label": "Hyperscaler Debt Growth (YoY %)",
+    "unit": "percent",
+    "updated_at": "2026-09-30",
+    "source_note": "Seed value; refreshed automatically from SEC filings"
+  },
+  {
+    "metric_key": "oracle_cds_5y",
+    "value": 375,
+    "label": "Oracle 5-Year CDS Spread (bp)",
+    "unit": "bps",
+    "updated_at": "2026-12-21",
+    "source_note": "Seed value; refreshed automatically from DTCC swap data"
+  },
+  {
+    "metric_key": "coreweave_cds_5y",
+    "value": 1262,
+    "label": "CoreWeave 5-Year CDS Spread (bp)",
+    "unit": "bps",
+    "updated_at": "2026-12-16",
+    "source_note": "Seed value; refreshed automatically from DTCC swap data"
+  },
+  {
+    "metric_key": "nvda_dso",
+    "value": 64,
+    "label": "NVIDIA Days to Collect Payment",
+    "unit": "days",
+    "updated_at": "2026-10-25",
+    "source_note": "Seed value; refreshed automatically from NVIDIA filings"
+  },
+  {
+    "metric_key": "nvda_customer_financing",
+    "value": 47,
+    "label": "NVIDIA Customer Financing (% of Revenue)",
+    "unit": "percent",
+    "updated_at": "2026-10-25",
+    "source_note": "Seed value; refreshed automatically from NVIDIA filings"
+  },
+  {
+    "metric_key": "nvda_cash_conversion",
+    "value": 70,
+    "label": "NVIDIA Cash Conversion (%)",
+    "unit": "percent",
+    "updated_at": "2026-10-25",
+    "source_note": "Seed value; refreshed automatically from NVIDIA filings"
+  },
+  {
+    "metric_key": "oracle_fcf",
+    "value": -43.2,
+    "label": "Oracle Free Cash Flow (TTM, $B)",
+    "unit": "USD_billions",
+    "updated_at": "2026-11-30",
+    "source_note": "Seed value; refreshed automatically from Oracle filings"
+  },
+  {
+    "metric_key": "oracle_rpo_ratio",
+    "value": 8.2,
+    "label": "Oracle Backlog ÷ Revenue",
+    "unit": "multiple",
+    "updated_at": "2026-11-30",
+    "source_note": "Seed value; refreshed automatically from Oracle filings"
+  },
+  {
+    "metric_key": "coreweave_fcf",
+    "value": -20.4,
+    "label": "CoreWeave Free Cash Flow (TTM, $B)",
+    "unit": "USD_billions",
+    "updated_at": "2026-09-30",
+    "source_note": "Seed value; refreshed automatically from CoreWeave filings"
+  },
+  {
     "metric_key": "hyperscaler_capex_total",
     "value": 615.4,
     "label": "Hyperscaler CapEx (Trailing 12 Months, $B)",
@@ -126,6 +230,14 @@
     "unit": "percent",
     "updated_at": "2026-11-29",
     "source_note": "Seed value; refreshed automatically from US Census BTOS"
+  },
+  {
+    "metric_key": "ai_stock_drawdown",
+    "value": -44.5,
+    "label": "AI Infrastructure Stocks: Median Drawdown (%)",
+    "unit": "percent",
+    "updated_at": "2026-12-23",
+    "source_note": "Seed value; refreshed automatically from Yahoo Finance"
   },
   {
     "metric_key": "ai_megacap_pe_ratio",

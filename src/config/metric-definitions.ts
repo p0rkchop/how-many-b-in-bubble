@@ -62,7 +62,7 @@ export interface MetricDefinition {
   shortLabel: string;
   unit: string;
   description: string;
-  category: "hyperscaler" | "hardware" | "software" | "enterprise" | "macro" | "infrastructure";
+  category: "labs" | "financing" | "hyperscaler" | "hardware" | "software" | "enterprise" | "macro" | "infrastructure";
   source: "auto" | "manual";
   threshold?: MetricThreshold;
   /** If source is auto, which fetcher to use */
@@ -78,6 +78,8 @@ export interface MetricDefinition {
 export type MetricCadence = "daily" | "biweekly" | "monthly" | "quarterly" | "annual";
 
 const SEC_LAG_DAYS = 40;
+const LABS_SOURCE = { sourceLabel: "06.ai tracker", sourceUrl: "https://06.ai/trackers/openai-anthropic-revenue" };
+const DTCC_SOURCE = { sourceLabel: "DTCC swap data", sourceUrl: "https://pddata.dtcc.com/ppd/secdashboard" };
 const SEC_SEARCH_URL = "https://www.sec.gov/edgar/search/";
 const secCompanyUrl = (cik: number) => `https://www.sec.gov/edgar/browse/?CIK=${cik}`;
 
@@ -94,6 +96,204 @@ const secCompanyUrl = (cik: number) => `https://www.sec.gov/edgar/browse/?CIK=${
  * threshold came from which source. This is fine. Markets are unpredictable anyway.
  */
 export const METRIC_DEFINITIONS: MetricDefinition[] = [
+  // ── AI Labs ──────────────────────────────────────────────────────────────────
+  {
+    key: "ai_lab_revenue_growth",
+    label: "AI Lab Revenue Growth (13-Week %)",
+    shortLabel: "Lab Revenue Growth",
+    unit: "percent",
+    description:
+      "Growth over the last 13 weeks in OpenAI + Anthropic combined annualized revenue. The labs are the end customers for most AI compute; if their revenue stalls, nobody pays for the build-out.",
+    category: "labs",
+    source: "auto",
+    fetcher: "06ai",
+    cadence: "daily",
+    ...LABS_SOURCE,
+    threshold: { elevated: 15, critical: 5, burst: 0, direction: "below" },
+  },
+  {
+    key: "openai_arr",
+    label: "OpenAI Annualized Revenue ($B)",
+    shortLabel: "OpenAI ARR",
+    unit: "USD_billions",
+    description:
+      "Estimated annualized revenue run rate. OpenAI is the counterparty behind Oracle's backlog, NVIDIA's largest guarantee, and Stargate.",
+    category: "labs",
+    source: "auto",
+    fetcher: "06ai",
+    cadence: "daily",
+    ...LABS_SOURCE,
+  },
+  {
+    key: "anthropic_arr",
+    label: "Anthropic Annualized Revenue ($B)",
+    shortLabel: "Anthropic ARR",
+    unit: "USD_billions",
+    description:
+      "Estimated annualized revenue run rate. Anthropic has disclosed its run rate in SEC filings since its November 2026 IPO.",
+    category: "labs",
+    source: "auto",
+    fetcher: "06ai",
+    cadence: "daily",
+    ...LABS_SOURCE,
+  },
+
+  // ── Financing & Credit ───────────────────────────────────────────────────────
+  {
+    key: "capex_to_cash_flow",
+    label: "CapEx as % of Operating Cash Flow",
+    shortLabel: "CapEx / Cash Flow",
+    unit: "percent",
+    description:
+      "Trailing-12-month capital spending of Amazon, Alphabet, Microsoft, Meta, and Oracle as a share of the cash their businesses generate. Above 100% means the build-out runs on borrowed money.",
+    category: "financing",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "SEC filings",
+    sourceUrl: SEC_SEARCH_URL,
+    threshold: { elevated: 80, critical: 100, burst: 120, direction: "above" },
+  },
+  {
+    key: "hyperscaler_debt_growth",
+    label: "Hyperscaler Debt Growth (YoY %)",
+    shortLabel: "Debt Growth",
+    unit: "percent",
+    description:
+      "Year-over-year change in long-term debt at Amazon, Alphabet, Microsoft, and Meta. Companies that used to fund everything from cash are now borrowing for AI.",
+    category: "financing",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "SEC filings",
+    sourceUrl: SEC_SEARCH_URL,
+    threshold: { elevated: 25, critical: 50, burst: 100, direction: "above" },
+  },
+  {
+    key: "oracle_cds_5y",
+    label: "Oracle 5-Year CDS Spread (bp)",
+    shortLabel: "Oracle CDS",
+    unit: "bps",
+    description:
+      "Yearly cost to insure Oracle's debt against default, from public swap trades. Oracle borrows to build OpenAI's data centers, making it the market's proxy for AI credit risk.",
+    category: "financing",
+    source: "auto",
+    fetcher: "dtcc",
+    cadence: "daily",
+    ...DTCC_SOURCE,
+    threshold: { elevated: 200, critical: 350, burst: 500, direction: "above" },
+  },
+  {
+    key: "coreweave_cds_5y",
+    label: "CoreWeave 5-Year CDS Spread (bp)",
+    shortLabel: "CoreWeave CDS",
+    unit: "bps",
+    description:
+      "Yearly cost to insure CoreWeave's debt against default. Above 1,000bp is distressed territory.",
+    category: "financing",
+    source: "auto",
+    fetcher: "dtcc",
+    cadence: "daily",
+    ...DTCC_SOURCE,
+    threshold: { elevated: 500, critical: 1000, burst: 1500, direction: "above" },
+  },
+  {
+    key: "nvda_dso",
+    label: "NVIDIA Days to Collect Payment",
+    shortLabel: "NVDA Days to Collect",
+    unit: "days",
+    description:
+      "Receivables ÷ quarterly revenue × 91. Rising means customers are taking longer to pay; NVIDIA now gives some up to a year.",
+    category: "financing",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "NVIDIA filings",
+    sourceUrl: secCompanyUrl(1045810),
+    threshold: { elevated: 58, critical: 65, burst: 80, direction: "above" },
+  },
+  {
+    key: "nvda_customer_financing",
+    label: "NVIDIA Customer Financing (% of Revenue)",
+    shortLabel: "NVDA Customer Financing",
+    unit: "percent",
+    description:
+      "NVIDIA's stakes in private companies plus guarantees of customers' obligations, as a share of trailing revenue. NVIDIA increasingly funds the buyers of its own chips.",
+    category: "financing",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "NVIDIA filings",
+    sourceUrl: secCompanyUrl(1045810),
+    threshold: { elevated: 15, critical: 30, burst: 50, direction: "above" },
+  },
+  {
+    key: "nvda_cash_conversion",
+    label: "NVIDIA Cash Conversion (%)",
+    shortLabel: "NVDA Cash Conversion",
+    unit: "percent",
+    description:
+      "Trailing operating cash flow as a share of net income. Profit that doesn't turn into cash is profit a customer hasn't paid for yet.",
+    category: "financing",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "NVIDIA filings",
+    sourceUrl: secCompanyUrl(1045810),
+    threshold: { elevated: 85, critical: 75, burst: 60, direction: "below" },
+  },
+  {
+    key: "oracle_fcf",
+    label: "Oracle Free Cash Flow (TTM, $B)",
+    shortLabel: "Oracle FCF",
+    unit: "USD_billions",
+    description: "Operating cash flow minus capital spending over the last 12 months.",
+    category: "financing",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "Oracle filings",
+    sourceUrl: secCompanyUrl(1341439),
+    threshold: { elevated: 0, critical: -20, burst: -50, direction: "below" },
+  },
+  {
+    key: "oracle_rpo_ratio",
+    label: "Oracle Backlog ÷ Revenue",
+    shortLabel: "Oracle Backlog",
+    unit: "multiple",
+    description:
+      "Signed-but-unfulfilled contracts (much of it OpenAI) relative to trailing revenue. A huge backlog from one unprofitable customer is concentration risk, not safety.",
+    category: "financing",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "Oracle filings",
+    sourceUrl: secCompanyUrl(1341439),
+    threshold: { elevated: 5, critical: 8, burst: 12, direction: "above" },
+  },
+  {
+    key: "coreweave_fcf",
+    label: "CoreWeave Free Cash Flow (TTM, $B)",
+    shortLabel: "CoreWeave FCF",
+    unit: "USD_billions",
+    description: "Operating cash flow minus capital spending over the last 12 months.",
+    category: "financing",
+    source: "auto",
+    fetcher: "sec_edgar",
+    cadence: "quarterly",
+    publishLagDays: SEC_LAG_DAYS,
+    sourceLabel: "CoreWeave filings",
+    sourceUrl: secCompanyUrl(1769628),
+    threshold: { elevated: -5, critical: -15, burst: -30, direction: "below" },
+  },
+
   // ── Hyperscalers ─────────────────────────────────────────────────────────────
   {
     key: "hyperscaler_capex_total",
@@ -448,6 +648,21 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
 
   // ── Macro / Valuation ─────────────────────────────────────────────────────────
   {
+    key: "ai_stock_drawdown",
+    label: "AI Infrastructure Stocks: Median Drawdown (%)",
+    shortLabel: "AI Stock Drawdown",
+    unit: "percent",
+    description:
+      "Median decline from 52-week closing highs across NVIDIA, Broadcom, AMD, TSMC, ARM, Oracle, CoreWeave, Nebius, Supermicro, and Vertiv.",
+    category: "macro",
+    source: "auto",
+    fetcher: "yahoo_finance",
+    cadence: "daily",
+    sourceLabel: "Yahoo Finance",
+    sourceUrl: "https://finance.yahoo.com/quote/CRWV",
+    threshold: { elevated: -20, critical: -35, burst: -50, direction: "below" },
+  },
+  {
     key: "ai_megacap_pe_ratio",
     label: "AI Mega-Cap P/E Ratio (Cap-Weighted)",
     shortLabel: "AI Mega-Cap P/E",
@@ -613,6 +828,8 @@ export const METRIC_MAP = Object.fromEntries(
  * The emoji choices are subjective and were debated for approximately 3 minutes.
  */
 export const CATEGORIES = [
+  { key: "labs", label: "AI Labs", emoji: "🧪" },
+  { key: "financing", label: "Financing & Credit", emoji: "💸" },
   { key: "hyperscaler", label: "Hyperscalers", emoji: "🏗️" },
   { key: "hardware", label: "Hardware & Chips", emoji: "🔲" },
   { key: "software", label: "Software & Pure-Play AI", emoji: "🤖" },

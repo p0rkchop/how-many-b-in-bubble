@@ -115,15 +115,9 @@ A **0–100 composite index** computed server-side at each cron run and stored i
 
 ### Scoring Components (equal-weight MVP, adjust later)
 
-Each sub-metric is normalized to a 0–20 sub-score:
-
-| Component | Metric | Safe → Elevated → Critical → Burst |
-|---|---|---|
-| **Industry Strain** | `hyperscaler_capex_sales_ratio` (%) | 10 → 15 → 20 → 30 |
-| **Enterprise ROI Failure** | `ai_expectations_met`: firms using AI ÷ firms that expected to six months earlier (%) | 95 → 85 → 70 → 55 (lower is worse) |
-| **Valuation Decoupling** | `ai_megacap_pe_ratio` | 25 → 35 → 45 → 60 |
-| **Funding Quality** | `hy_credit_spread` (%) | 3.5 → 4.5 → 6 → 8 |
-| **Compute Economics** | `capex_cloud_revenue_ratio` | 0.8 → 1.2 → 1.6 → 2.0 |
+Six components, each 0–20, rescaled to 0–100 (`src/lib/score.ts`). See the README for the
+indicator behind each link and its thresholds. The previous inputs (CapEx/Sales, AI
+expectations met, AI mega-cap P/E, high-yield spread, CapEx per cloud dollar) remain as cards.
 
 ---
 

@@ -159,11 +159,12 @@ export default async function DashboardPage() {
             </h2>
             <ScoreBreakdown
               rows={[
-                { label: "Industry Strain",       subScore: bubbleResult.components.industryStrain,       desc: "CapEx/Sales ratio deviation from 10% baseline",   metricKey: "hyperscaler_capex_sales_ratio" },
-                { label: "Enterprise ROI Failure", subScore: bubbleResult.components.enterpriseRoiFailure, desc: "Firms using AI vs. what they planned 6 months ago",  metricKey: "ai_expectations_met" },
-                { label: "Valuation Decoupling",   subScore: bubbleResult.components.valuationDecoupling,  desc: "AI mega-cap P/E (cap-weighted) vs historical average", metricKey: "ai_megacap_pe_ratio" },
-                { label: "Funding Quality",        subScore: bubbleResult.components.fundingQuality,       desc: "High-yield credit spread: cost of debt funding",    metricKey: "hy_credit_spread" },
-                { label: "Compute Economics",      subScore: bubbleResult.components.computeEconomics,     desc: "Cloud CapEx per $1 of cloud revenue",              metricKey: "capex_cloud_revenue_ratio" },
+                { label: "Labs Can't Pay",      subScore: bubbleResult.components.labRevenueMomentum, desc: "OpenAI + Anthropic revenue growth, last 13 weeks",        metricKey: "ai_lab_revenue_growth" },
+                { label: "Cash Burn",           subScore: bubbleResult.components.cashBurn,           desc: "Big Tech + Oracle CapEx vs. the cash they generate",     metricKey: "capex_to_cash_flow" },
+                { label: "Borrowed Build-out",  subScore: bubbleResult.components.borrowedBuildout,   desc: "Year-over-year growth in hyperscaler debt",              metricKey: "hyperscaler_debt_growth" },
+                { label: "Lenders Balk",        subScore: bubbleResult.components.lenderStress,       desc: "Cost to insure Oracle's debt against default",          metricKey: "oracle_cds_5y" },
+                { label: "Vendor Financing",    subScore: bubbleResult.components.vendorFinancing,    desc: "How long NVIDIA's customers take to pay",               metricKey: "nvda_dso" },
+                { label: "Market Verdict",      subScore: bubbleResult.components.marketVerdict,      desc: "AI infrastructure stocks below their 52-week highs",    metricKey: "ai_stock_drawdown" },
               ]}
               metricsMap={metricsMap}
             />
@@ -208,16 +209,16 @@ export default async function DashboardPage() {
               Methodology
             </h3>
             <p className="text-xs text-neutral-500 dark:text-neutral-500 leading-relaxed">
-              The Bubble Burst Score is a composite 0–100 index computed from five
-              equally-weighted sub-components: Industry Strain (hyperscaler CapEx/Sales),
-              Enterprise ROI Failure (share of firms actually using AI versus the share
-              that planned to six months earlier, from the Census Business Trends and
-              Outlook Survey), Valuation Decoupling (cap-weighted P/E of NVIDIA,
-              Microsoft, Alphabet, Amazon, Meta, and Broadcom), Funding Quality (US
-              high-yield credit spread), and Compute Economics (cloud CapEx per dollar of
-              cloud revenue). Data is checked daily from SEC filings, FRED, the US Census
-              Bureau, the Taiwan Stock Exchange, Yahoo Finance, vast.ai, npm, and Ramp;
-              each card shows when its source next publishes. This is not financial advice.
+              The Bubble Burst Score follows the chain a bust would travel: AI labs can&apos;t
+              grow revenue fast enough, so the companies building for them burn cash, borrow
+              to cover it, lenders start charging more, suppliers end up financing their own
+              customers, and stock prices fall. Each link scores 0–20 from one indicator: AI
+              lab revenue growth (06.ai estimates), CapEx as a share of operating cash flow
+              (Amazon, Alphabet, Microsoft, Meta, Oracle), hyperscaler debt growth, Oracle&apos;s
+              5-year credit default swap spread (DTCC public swap data), NVIDIA&apos;s days to
+              collect payment, and the median drawdown of AI infrastructure stocks. The total
+              is rescaled to 0–100. Data is checked daily; each card shows when its source
+              next publishes. This is not financial advice.
             </p>
           </div>
         </footer>

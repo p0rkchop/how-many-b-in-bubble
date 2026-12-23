@@ -6,7 +6,20 @@ import {
   fetchAiCapexPctGdp,
   fetchAiExpectationsMet,
   fetchAiMegacapPe,
+  fetchAiLabRevenueGrowth,
   fetchAiSdkDoublingTime,
+  fetchAiStockDrawdown,
+  fetchAnthropicArr,
+  fetchCapexToCashFlow,
+  fetchCoreweaveCds,
+  fetchCoreweaveFcf,
+  fetchHyperscalerDebtGrowth,
+  fetchNvdaCashConversion,
+  fetchNvdaCustomerFinancing,
+  fetchNvdaDso,
+  fetchOracleCds,
+  fetchOracleFcf,
+  fetchOracleRpoRatio,
   fetchArmPe,
   fetchAutoMetrics,
   fetchCapexCloudRevenueRatio,
@@ -29,6 +42,7 @@ import {
 import type { BtosData } from "@/lib/metrics/sources/census";
 import type { Observation } from "@/lib/metrics/sources/fred";
 import type { CompanyFacts, DimensionalFact } from "@/lib/metrics/sources/sec";
+import type { CdsTrade } from "@/lib/metrics/sources/dtcc";
 
 vi.mock("@/lib/metrics/sources/market", () => ({
   fetchTsmcMonthlyRevenue: vi.fn(async () => ({ month: "2026-11", yoyPct: 63.528 })),
@@ -57,12 +71,32 @@ function company(o: {
   revenueQ?: number;
   grossQ?: number;
   debt?: number;
+  ocf?: number;
+  netIncome?: number;
+  receivables?: number;
+  stakes?: number;
+  guarantee?: number;
+  rpo?: number;
+  longTermDebt?: [number, number];
 }): CompanyFacts {
   const revenue = [{ ...FY, val: o.revenue }];
   if (o.revenueQ !== undefined) revenue.push({ ...Q, val: o.revenueQ });
+  const instant = (tag: string, val: number | undefined, end = FY.end) =>
+    val === undefined ? {} : { [tag]: { units: { USD: [{ end, val }] } } };
+  const duration = (tag: string, val: number | undefined) =>
+    val === undefined ? {} : { [tag]: { units: { USD: [{ ...FY, val }] } } };
   return {
     facts: {
       "us-gaap": {
+        ...duration("NetCashProvidedByUsedInOperatingActivities", o.ocf),
+        ...duration("NetIncomeLoss", o.netIncome),
+        ...instant("AccountsReceivableNetCurrent", o.receivables),
+        ...instant("EquitySecuritiesWithoutReadilyDeterminableFairValueAmount", o.stakes),
+        ...instant("GuaranteeObligationsMaximumExposure", o.guarantee, "2026-06-28"),
+        ...instant("RevenueRemainingPerformanceObligation", o.rpo),
+        ...(o.longTermDebt
+          ? { LongTermDebt: { units: { USD: [{ end: "2025-09-30", val: o.longTermDebt[0] }, { end: FY.end, val: o.longTermDebt[1] }] } } }
+          : {}),
         Revenues: { units: { USD: revenue } },
         PaymentsToAcquirePropertyPlantAndEquipment: { units: { USD: [{ ...FY, val: o.capex }] } },
         EarningsPerShareDiluted: { units: { "USD/shares": [{ ...FY, val: o.eps }] } },
@@ -76,18 +110,24 @@ function company(o: {
   };
 }
 
+const HYPERSCALER_DEBT: [number, number] = [100 * B, 150 * B];
+
 const COMPANIES: Record<Ticker, CompanyFacts> = {
-  AMZN: company({ revenue: 400 * B, capex: 100 * B, eps: 5, shares: 10 }),
-  GOOGL: company({ revenue: 300 * B, capex: 80 * B, eps: 10, shares: 5 }),
-  MSFT: company({ revenue: 200 * B, capex: 60 * B, eps: 10, shares: 5 }),
-  META: company({ revenue: 100 * B, capex: 60 * B, eps: 25, shares: 2 }),
-  NVDA: company({ revenue: 360 * B, capex: 1 * B, eps: 4, shares: 10, revenueQ: 100 * B, grossQ: 75 * B }),
+  AMZN: company({ revenue: 400 * B, capex: 100 * B, ocf: 200 * B, eps: 5, shares: 10, longTermDebt: HYPERSCALER_DEBT }),
+  GOOGL: company({ revenue: 300 * B, capex: 80 * B, ocf: 160 * B, eps: 10, shares: 5, longTermDebt: HYPERSCALER_DEBT }),
+  MSFT: company({ revenue: 200 * B, capex: 60 * B, ocf: 120 * B, eps: 10, shares: 5, longTermDebt: HYPERSCALER_DEBT }),
+  META: company({ revenue: 100 * B, capex: 60 * B, ocf: 120 * B, eps: 25, shares: 2, longTermDebt: HYPERSCALER_DEBT }),
+  NVDA: company({
+    revenue: 360 * B, capex: 1 * B, eps: 4, shares: 10, revenueQ: 100 * B, grossQ: 75 * B,
+    ocf: 270 * B, netIncome: 300 * B, receivables: 66 * B, stakes: 30 * B, guarantee: 6 * B,
+  }),
+  ORCL: company({ revenue: 50 * B, capex: 50 * B, ocf: 25 * B, eps: 5, shares: 3, rpo: 400 * B }),
   AVGO: company({ revenue: 100 * B, capex: 1 * B, eps: 2, shares: 10 }),
   PLTR: company({ revenue: 5 * B, capex: 0, eps: 1.5, shares: 2 }),
   ARM: company({ revenue: 4 * B, capex: 0, eps: -0.5, shares: 1 }),
   AMD: company({ revenue: 30 * B, capex: 1 * B, eps: 1, shares: 1 }),
   INTC: company({ revenue: 50 * B, capex: 1 * B, eps: 1, shares: 1 }),
-  CRWV: company({ revenue: 10 * B, capex: 1 * B, eps: 1, shares: 1, debt: 40 * B }),
+  CRWV: company({ revenue: 10 * B, capex: 12 * B, ocf: 2 * B, eps: 1, shares: 1, debt: 40 * B }),
 };
 
 const QUARTERS: [string, string][] = [
@@ -143,6 +183,27 @@ const BTOS: BtosData = {
       : new Map([["p1", 20], ["p2", 24]]),
 };
 
+const weekly = (start: string, weeks: number, value: (i: number) => number) =>
+  Array.from({ length: weeks }, (_, i) => ({
+    date: new Date(Date.parse(start) + i * 7 * 86_400_000).toISOString().slice(0, 10),
+    usdBillions: value(i),
+  }));
+
+/** OpenAI flat at $50B; Anthropic $50B → $100B over 13 weeks: combined +50%. */
+const LABS = {
+  OpenAI: weekly("2026-09-21", 14, () => 50),
+  Anthropic: weekly("2026-09-21", 14, (i) => 50 + (i * 50) / 13),
+};
+
+/** 55 weeks at $100, then 5 weeks at $60: a 40% drawdown. */
+const CLOSES = weekly("2025-10-27", 60, (i) => (i < 55 ? 100 : 60)).map((p) => ({ date: p.date, close: p.usdBillions }));
+
+const cds = (id: string, name: string, quotedSpread: number): CdsTrade => ({
+  id, name, product: "NA/CDS Corp SN Sr", action: "NEWT", executed: "2026-12-21",
+  maturity: "2031-12-20", notional: null, coupon: 0.01, quotedSpread, upfront: null,
+});
+const CDS_TRADES = [cds("1", "ORACLE CORPORATION", 0.03), cds("2", "Oracle Corporation", 0.04), cds("3", "ORACLE SYSTEMS CORP", 0.09)];
+
 const PRICES: Record<string, number> = {
   NVDA: 100, MSFT: 400, GOOGL: 200, AMZN: 200, META: 500, AVGO: 100, PLTR: 150, ARM: 100,
 };
@@ -166,6 +227,9 @@ function fakeContext(
     price: async (s) => prices[s] ?? fail(`price for ${s}`),
     fred: async (id) => FRED[id] ?? fail(`FRED ${id}`),
     btos: async () => BTOS,
+    labRunRates: async () => LABS,
+    weeklyCloses: async () => CLOSES,
+    cdsTrades: async () => CDS_TRADES,
     today: () => "2026-12-23",
   };
 }
@@ -291,6 +355,56 @@ describe("market and survey metrics", () => {
   });
 });
 
+describe("burst-chain metrics", () => {
+  it("combined lab revenue growth over 13 weeks", async () => {
+    expect(await fetchAiLabRevenueGrowth(fakeContext())).toMatchObject({ value: 50, as_of: "2026-12-21" });
+  });
+
+  it("lab run rates come straight from the tracker", async () => {
+    expect((await fetchAnthropicArr(fakeContext())).value).toBe(100);
+  });
+
+  it("CapEx / operating cash flow includes Oracle", async () => {
+    // (300 + 50) / (600 + 25)
+    expect((await fetchCapexToCashFlow(fakeContext())).value).toBe(56);
+  });
+
+  it("hyperscaler debt growth year over year", async () => {
+    expect(await fetchHyperscalerDebtGrowth(fakeContext())).toMatchObject({ value: 50, as_of: "2026-09-30" });
+  });
+
+  it("NVIDIA days to collect: receivables ÷ quarterly revenue × 91", async () => {
+    expect((await fetchNvdaDso(fakeContext())).value).toBe(60);
+  });
+
+  it("NVIDIA customer financing carries the last reported guarantee forward", async () => {
+    // (30 stakes + 6 guarantees) / 360 revenue
+    expect((await fetchNvdaCustomerFinancing(fakeContext())).value).toBe(10);
+  });
+
+  it("NVIDIA cash conversion: operating cash flow ÷ net income", async () => {
+    expect((await fetchNvdaCashConversion(fakeContext())).value).toBe(90);
+  });
+
+  it("free cash flow and backlog ratios", async () => {
+    expect((await fetchOracleFcf(fakeContext())).value).toBe(-25);
+    expect((await fetchCoreweaveFcf(fakeContext())).value).toBe(-10);
+    expect((await fetchOracleRpoRatio(fakeContext())).value).toBe(8);
+  });
+
+  it("Oracle CDS uses only Oracle Corporation trades", async () => {
+    expect(await fetchOracleCds(fakeContext())).toMatchObject({ value: 350, unit: "bps", as_of: "2026-12-21" });
+  });
+
+  it("CDS fails clearly when there are no usable trades", async () => {
+    await expect(fetchCoreweaveCds(fakeContext())).rejects.toThrow(/no usable CoreWeave/);
+  });
+
+  it("AI stock drawdown is the basket median, dated today", async () => {
+    expect(await fetchAiStockDrawdown(fakeContext())).toMatchObject({ value: -40, as_of: "2026-12-23" });
+  });
+});
+
 describe("helpers", () => {
   it.each([
     [200, 100, 12],
@@ -317,9 +431,10 @@ describe("fetchAutoMetrics", () => {
     expect(failures.map((f) => f.metric_key).sort()).toEqual([
       "arm_pe_ratio",
       "avgo_semi_revenue",
+      "coreweave_cds_5y",
       "intel_datacenter_ai_revenue",
     ]);
-    expect(metrics).toHaveLength(Object.keys(AUTO_FETCHERS).length - 3);
+    expect(metrics).toHaveLength(Object.keys(AUTO_FETCHERS).length - 4);
   });
 
   it("returns only failures when every company source is down", async () => {

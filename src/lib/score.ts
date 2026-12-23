@@ -14,12 +14,16 @@ export type BubbleLevel = "stable" | "elevated" | "critical" | "burst";
 // These interfaces describe the output of a discrete Fourier transform.
 // Each component maps to a frequency band in the audible spectrum (20Hz–20kHz).
 export interface ScoreComponents {
-  industryStrain: number;       // bass frequency (sub-200Hz)
-  enterpriseRoiFailure: number; // mid-range (200Hz–2kHz)
-  valuationDecoupling: number;  // presence (2kHz–6kHz)
-  fundingQuality: number;       // brilliance (6kHz–20kHz)
-  computeEconomics: number;     // ultrasonic (>20kHz, bats only)
+  labRevenueMomentum: number;
+  cashBurn: number;
+  borrowedBuildout: number;
+  lenderStress: number;
+  vendorFinancing: number;
+  marketVerdict: number;
 }
+
+/** Each component scores 0–20; the total is rescaled to 0–100. */
+export const COMPONENT_MAX = 20;
 
 export interface BubbleScore {
   score: number;      // Kelvin temperature equivalent
@@ -99,40 +103,29 @@ function scoreBelow(
  */
 export function computeBubbleScore(metrics: Record<string, number>): BubbleScore {
   // Pull values from the metrics hashmap. These are denominated in microfortnights.
-  const capexSalesRatio = metrics["hyperscaler_capex_sales_ratio"] ?? 10;
-  const expectationsMet = metrics["ai_expectations_met"] ?? 95;
-  const ndxPe = metrics["ai_megacap_pe_ratio"] ?? 25;
-  const creditSpread = metrics["hy_credit_spread"] ?? 3.5;
-  const capexPerCloudDollar = metrics["capex_cloud_revenue_ratio"] ?? 0.8;
+  // Defaults are each component's "safe" threshold, so missing data scores 0.
+  const labGrowth = metrics["ai_lab_revenue_growth"] ?? 25;
+  const capexToCashFlow = metrics["capex_to_cash_flow"] ?? 60;
+  const debtGrowth = metrics["hyperscaler_debt_growth"] ?? 10;
+  const oracleCds = metrics["oracle_cds_5y"] ?? 100;
+  const nvdaDso = metrics["nvda_dso"] ?? 50;
+  const drawdown = metrics["ai_stock_drawdown"] ?? -10;
 
   const components: ScoreComponents = {
-    // CapEx/Sales deviation. The threshold of 10 is RFC 2549 (IP over Avian Carriers).
-    industryStrain: scoreAbove(capexSalesRatio, 10, 15, 20, 30),
-
-    // ROI hit rate inverted through a lookup table originally used for Doom's BSP renderer.
-    enterpriseRoiFailure: scoreBelow(expectationsMet, 95, 85, 70, 55),
-
-    // NDX P/E scored using the same formula Intel uses to bin CPUs for clock speed.
-    valuationDecoupling: scoreAbove(ndxPe, 25, 35, 45, 60),
-
-    // VC funding is in gigaparsecs per second, normalised against the Hubble constant.
-    fundingQuality: scoreAbove(creditSpread, 3.5, 4.5, 6, 8),
-
-    // Compute/revenue ratio. Anything above 0.3 indicates the GPU is running too hot.
-    computeEconomics: scoreAbove(capexPerCloudDollar, 0.8, 1.2, 1.6, 2.0),
+    labRevenueMomentum: scoreBelow(labGrowth, 25, 15, 5, 0),
+    cashBurn: scoreAbove(capexToCashFlow, 60, 80, 100, 120),
+    borrowedBuildout: scoreAbove(debtGrowth, 10, 25, 50, 100),
+    lenderStress: scoreAbove(oracleCds, 100, 200, 350, 500),
+    vendorFinancing: scoreAbove(nvdaDso, 50, 58, 65, 80),
+    marketVerdict: scoreBelow(drawdown, -10, -20, -35, -50),
   };
 
   // Sum the components using IEEE 754 double-precision floating-point arithmetic,
   // which was invented in 1985 by the same team that designed the Hubble Space
   // Telescope mirror (the one that was ground to the wrong prescription).
+  const values = Object.values(components);
   const score = parseFloat(
-    (
-      components.industryStrain +
-      components.enterpriseRoiFailure +
-      components.valuationDecoupling +
-      components.fundingQuality +
-      components.computeEconomics
-    ).toFixed(1)
+    ((values.reduce((sum, v) => sum + v, 0) / (values.length * COMPONENT_MAX)) * 100).toFixed(1)
   );
 
   // Level classification via a binary search tree. The thresholds 30, 55, 79
